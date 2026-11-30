@@ -179,7 +179,7 @@ function emptyActions() {
     h('p', {
       text: canPaste
         ? 'Paste a list of actions and the console will check it against this repository.'
-        : 'Add scripts to package.json, composer.json or a Makefile, or add actions in .helper/console.json.',
+        : 'Add scripts to package.json, or add actions in .helper/console.json.',
     }),
     canPaste ? h('button', { class: 'rc-btn', text: 'Paste actions', onclick: () => S.hooks.openImport() }) : null
   );
@@ -282,7 +282,7 @@ export function databasePage() {
 }
 
 export function scriptsPage() {
-  return actionPage('scripts', 'Scripts and commands found in this repository (npm, Composer, Laravel artisan, Python, .NET, Go, Rust, Make, CMake), plus any actions from its console manifest.');
+  return actionPage('scripts', 'Every npm script found in package.json, plus any actions from the console manifest. A script with a :prod twin (for example seed:platform and seed:platform:prod) is one card: switch Local / Production at the top to run either one.');
 }
 
 /* ---------- confirmation modal ---------- */
