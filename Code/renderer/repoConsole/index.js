@@ -27,39 +27,16 @@ function repoName() {
   return String(S.repoPath || '').split(/[\\/]/).filter(Boolean).pop() || 'No repo selected';
 }
 
-function envSwitch() {
-  return h(
-    'div',
-    { class: 'rc-seg' },
-    h('button', {
-      class: S.env === 'local' ? 'on' : '',
-      text: 'Local',
-      onclick: () => {
-        S.env = 'local';
-        renderAll();
-      },
-    }),
-    h('button', {
-      class: S.env === 'production' ? 'on prod' : '',
-      text: 'Production',
-      onclick: () => {
-        S.env = 'production';
-        renderAll();
-      },
-    })
-  );
-}
 
 function renderNav() {
   if (!els.nav) return;
   const info = S.catalog ? S.catalog.info : null;
-  const showEnv = S.page === 'seeds' || S.page === 'database' || S.page === 'scripts';
-  const prod = showEnv && S.env === 'production';
-  els.panel.classList.toggle('prod', prod);
-  els.banner.hidden = !prod;
-  els.banner.textContent = prod ? 'PRODUCTION MODE - everything you run here changes the real database.' : '';
+  const onActionPage = S.page === 'seeds' || S.page === 'database' || S.page === 'scripts';
+  els.panel.classList.remove('prod');
+  els.banner.hidden = true;
+  els.banner.textContent = '';
   if (els.search) els.search.hidden = !SEARCH_PAGES.has(S.page);
-  const stats = info ? (info.historyCount || 0) + ' saved runs \u00b7 ' + (S.catalog.source === 'manifest' ? 'Manifest actions' : 'Detected scripts') : '';
+  const stats = info ? (info.historyCount || 0) + ' saved runs \u00b7 Detected scripts' : '';
   const canPaste = typeof S.hooks.openImport === 'function';
   els.nav.replaceChildren(
     h('div', { class: 'rc-brand' }, h('div', { class: 'rc-brand-name', text: 'Repo Console' }), h('div', { class: 'rc-brand-sub', text: repoName() })),
@@ -85,8 +62,7 @@ function renderNav() {
       'div',
       { class: 'rc-nav-right' },
       stats ? h('span', { class: 'rc-foot', text: stats }) : null,
-      showEnv ? envSwitch() : null,
-      showEnv && canPaste ? h('button', { class: 'rc-btn secondary small', text: 'Paste actions', onclick: () => S.hooks.openImport() }) : null,
+      onActionPage && canPaste ? h('button', { class: 'rc-btn secondary small', text: 'Paste actions', onclick: () => S.hooks.openImport() }) : null,
       h('button', { class: 'rc-btn secondary small', text: 'Close', onclick: close })
     )
   );

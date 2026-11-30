@@ -61,33 +61,15 @@ async function trustManifest() {
 
 /* ---------- action cards ---------- */
 
+function envFor(item) {
+  if (item.targets[S.env]) return S.env;
+  return item.targets.production ? 'production' : 'local';
+}
 function itemCard(item) {
-  const plan = item.targets[S.env];
-  if (!plan) {
-    const other = S.env === 'local' ? 'production' : 'local';
-    const otherLabel = other === 'production' ? 'Production' : 'Local';
-    return h(
-      'div',
-      { class: 'rc-card' },
-      h('div', { class: 'rc-card-head' }, h('h3', { text: item.title }), badge(item.risk)),
-      h('p', { text: item.summary }),
-      h(
-        'div',
-        { class: 'rc-row' },
-        h('span', { class: 'rc-where', text: 'Only available in ' + otherLabel + ' mode.' }),
-        item.targets[other]
-          ? h('button', {
-              class: 'rc-btn secondary small',
-              text: 'Switch to ' + otherLabel,
-              onclick: () => {
-                S.env = other;
-                S.hooks.renderAll();
-              },
-            })
-          : null
-      )
-    );
-  }
+  const envKey = envFor(item);
+  const plan = item.targets[envKey];
+  if (!plan) return null;
+  const isProd = envKey === 'production';
   const needsDb = item.needsDb !== false;
   const pending = S.pending.has(item.id);
   const noDb = needsDb && !(plan.target && plan.target.configured);
@@ -103,7 +85,7 @@ function itemCard(item) {
           : isRunning()
             ? 'Another job is running'
             : '';
-  const prodWarn = (S.env === 'production' || plan.strong) && item.warnProd;
+  const prodWarn = (isProd || plan.strong) && item.warnProd;
 
   const more = h(
     'details',
@@ -125,14 +107,14 @@ function itemCard(item) {
     else S.openCards.delete(item.id);
   });
 
-  const last = item.lastRuns ? item.lastRuns[S.env] : null;
+  const last = item.lastRuns ? item.lastRuns[envKey] : null;
   const lastLine = last
     ? h(
         'button',
         { class: 'rc-link', onclick: () => openHistoryRun(last.id) },
         'Last run ' + relativeTime(last.startedAt) + ' \u00b7 ' + statusLabel(last.status) + (last.durationMs !== null && last.durationMs !== undefined ? ' \u00b7 ' + fmtMs(last.durationMs) : '')
       )
-    : h('span', { class: 'rc-where', text: 'Not run in this environment yet.' });
+    : h('span', { class: 'rc-where', text: 'Not run yet.' });
 
   const liveJob = liveEntry(S.repoPath);
   const isThisRunning = !!(liveJob && liveJob.job && liveJob.job.actionId === item.id && liveJob.job.status === 'running');
@@ -145,7 +127,14 @@ function itemCard(item) {
       'div',
       { class: 'rc-card-head' },
       h('h3', { text: item.title }),
-      h('div', { class: 'rc-row' }, statusBadge, plan.remote && S.env === 'local' ? h('span', { class: 'rc-badge remote', text: 'Remote database' }) : null, badge(item.risk))
+      h(
+        'div',
+        { class: 'rc-row' },
+        statusBadge,
+        isProd ? h('span', { class: 'rc-badge remote', text: 'Production' }) : null,
+        plan.remote && !isProd ? h('span', { class: 'rc-badge remote', text: 'Remote database' }) : null,
+        badge(item.risk)
+      )
     ),
     h('p', { text: item.summary }),
     item.warn ? h('div', { class: 'rc-warn', text: item.warn }) : null,
@@ -215,7 +204,7 @@ function otherMatches(pageId, words) {
   const found = [];
   for (const [id, label] of ACTION_PAGES) {
     if (id === pageId) continue;
-    const n = S.catalog.items.filter((i) => i.page === id && i.targets && i.targets[S.env] && itemMatches(i, words)).length;
+    const n = S.catalog.items.filter((i) => i.page === id && i.targets && (i.targets.local || i.targets.production) && itemMatches(i, words)).length;
     if (n) found.push([id, label, n]);
   }
   if (!found.length) return null;
@@ -260,9 +249,7 @@ function actionPage(pageId, lead) {
   }
   for (const section of sections) {
     const inSection = items.filter((i) => i.section === section);
-    const ready = inSection.filter((i) => !!(i.targets && i.targets[S.env]));
-    const other = inSection.filter((i) => !(i.targets && i.targets[S.env]));
-    out.push(h('div', { class: 'rc-section', text: section }), h('div', { class: 'rc-grid' }, [...ready, ...other].map(itemCard)));
+    out.push(h('div', { class: 'rc-section', text: section }), h('div', { class: 'rc-grid' }, inSection.map(itemCard)));
   }
   return out;
 }
@@ -284,7 +271,8 @@ export function scriptsPage() {
 function openConfirm(item) {
   if (S.modalOpen) return;
   S.modalOpen = true;
-  const plan = item.targets[S.env];
+  const envKey = envFor(item);
+  const plan = item.targets[envKey];
   const needsDb = item.needsDb !== false;
   const strong = plan.strong && item.risk !== 'readonly' && needsDb;
   const wipe = S.catalog.wipePhrase;
@@ -374,7 +362,7 @@ function openConfirm(item) {
         h('dt', { text: 'Config read from' }),
         h('dd', { text: (plan.target && plan.target.source) || '-' })
       ),
-      plan.remote && S.env === 'local' ? h('div', { class: 'rc-warn red', text: 'This "local" run points at a remote database (' + plan.target.host + ').' }) : null,
+      plan.remote && envKey === 'local' ? h('div', { class: 'rc-warn red', text: 'This "local" run points at a remote database (' + plan.target.host + ').' }) : null,
       item.warn ? h('div', { class: 'rc-warn', text: item.warn }) : null,
       plan.strong && needsDb && item.warnProd ? h('div', { class: 'rc-warn red', text: item.warnProd }) : null,
       listBlock('What will happen', item.does),
@@ -400,7 +388,7 @@ function openConfirm(item) {
     state.submitting = true;
     runBtn.disabled = true;
     try {
-      await call('run', { repoPath: S.repoPath, id: item.id, envKey: S.env, ack: state.ack, phrase: state.phrase, phrase2: state.phrase2 });
+      await call('run', { repoPath: S.repoPath, id: item.id, envKey, ack: state.ack, phrase: state.phrase, phrase2: state.phrase2 });
       S.pending.add(item.id);
       close();
       S.hooks.renderPage();
