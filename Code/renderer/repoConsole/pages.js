@@ -171,17 +171,11 @@ function itemCard(item) {
 }
 
 function emptyActions() {
-  const canPaste = typeof S.hooks.openImport === 'function';
   return h(
     'div',
     { class: 'rc-empty rc-empty-actions' },
     h('h3', { text: 'Nothing was found for this page' }),
-    h('p', {
-      text: canPaste
-        ? 'Paste a list of actions and the console will check it against this repository.'
-        : 'Add scripts to package.json, or add actions in .helper/console.json.',
-    }),
-    canPaste ? h('button', { class: 'rc-btn', text: 'Paste actions', onclick: () => S.hooks.openImport() }) : null
+    h('p', { text: 'The console reads package.json, composer.json, artisan, Makefile, CMakeLists.txt, .NET, Python, Go, Rust and Java project files. Add scripts there and they appear here.' })
   );
 }
 
@@ -282,7 +276,7 @@ export function databasePage() {
 }
 
 export function scriptsPage() {
-  return actionPage('scripts', 'Every npm script found in package.json, plus any actions from the console manifest. A script with a :prod twin (for example seed:platform and seed:platform:prod) is one card: switch Local / Production at the top to run either one.');
+  return actionPage('scripts', 'Every script and command found in this repository (npm, Composer, Laravel artisan, Python, .NET, Go, Rust, Make, CMake), plus any actions from its console manifest. A script with a :prod twin (for example seed:platform and seed:platform:prod) is one card: switch Local / Production at the top to run either one.');
 }
 
 /* ---------- confirmation modal ---------- */
