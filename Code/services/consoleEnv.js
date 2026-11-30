@@ -137,8 +137,13 @@ function fromAppSettings(dir, appEnv, files) {
 /**
  * Reads .env.<appEnv>, .env and appsettings*.json inside dir. The password is never returned.
  */
-function resolveTarget(dir, appEnv) {
+function resolveTarget(dir, appEnv, extraFiles) {
   const names = ['.env.' + appEnv, '.env'];
+  if (appEnv === 'production') names.splice(1, 0, '.env.prod');
+  if (appEnv === 'development') names.splice(1, 0, '.env.dev', '.env.local');
+  for (const extra of Array.isArray(extraFiles) ? extraFiles.slice().reverse() : []) {
+    if (typeof extra === 'string' && extra && !names.includes(extra)) names.unshift(extra);
+  }
   const files = [];
   let found = null;
   if (process.env.DATABASE_URL) {

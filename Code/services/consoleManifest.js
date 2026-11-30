@@ -2,22 +2,20 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const { RESULT_FILE, resolveTarget } = require('./consoleEnv');
 
-const MANIFEST_REL = path.join('.helper', 'console.json');
 const WIPE_PHRASE = 'WIPE EVERYTHING';
 const DETECT_DIRS = ['.', 'backend', 'frontend', 'server', 'client', 'api', 'web', 'app'];
 const TEST_FILE_RE = /\.(test|spec|e2e-spec|e2e-test)\.[cm]?[jt]sx?$/;
 const SCRIPT_NAME_RE = /^[A-Za-z0-9:_.-]+$/;
-const NODE_FILE_RE = /^[\w./\\-]+$/;
-const RISKS = ['readonly', 'adds', 'changes', 'destructive'];
 const SKIP_SCRIPTS = new Set(['install', 'preinstall', 'postinstall', 'prepare', 'prepublish', 'prepublishOnly', 'postpublish', 'prepack', 'postpack']);
 const SAFE_NAME_RE = /^[A-Za-z0-9:_.-]+$/;
 const SAFE_PATH_RE = /^[A-Za-z0-9_./-]+$/;
 const IGNORE_DIRS = new Set(['node_modules', 'vendor', 'bin', 'obj', 'target', 'venv', 'env', '__pycache__', 'dist', 'build', 'storage']);
 const MAKE_SKIP = new Set(['all', 'default', 'help', 'install', 'uninstall', 'run', 'dev', 'serve', 'watch', 'start']);
 const COMPOSER_SKIP = new Set(['dev', 'start', 'serve', 'watch', 'install']);
+const GROUP_DIRS = ['apps', 'packages', 'services', 'libs', 'modules', 'projects'];
+const PROJECT_MARKERS = new Set(['package.json', 'composer.json', 'pyproject.toml', 'requirements.txt', 'manage.py', 'go.mod', 'Cargo.toml', 'Makefile', 'makefile', 'CMakeLists.txt', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Gemfile']);
 const LARAVEL_ACTIONS = [
   {
     name: 'migrate:status',
@@ -174,17 +172,55 @@ function classify(name) {
   const n = name.toLowerCase();
   let page = 'scripts';
   if (n.includes('seed')) page = 'seeds';
-  else if (/migrat|prisma|db:|reset|schema/.test(n)) page = 'database';
+  else if (/migrat|prisma|db:|reset|schema|fresh|studio/.test(n)) page = 'database';
   let risk = 'changes';
-  if (/reset|wipe|drop|clean|purge|delete/.test(n)) risk = 'destructive';
-  else if (/status|audit|inspect|check|lint|generate|typecheck|build/.test(n)) risk = 'readonly';
+  if (/reset|wipe|drop|clean|purge|delete|fresh|rollback|truncate/.test(n)) risk = 'destructive';
+  else if (page === 'seeds') risk = 'adds';
+  else if (/status|audit|inspect|check|lint|generate|typecheck|build|studio/.test(n)) risk = 'readonly';
   const needsDb = (page === 'seeds' || page === 'database') && !/generate/.test(n);
   return { page, risk, needsDb };
 }
 
 function bodyAppEnv(body) {
-  const m = body ? /APP_ENV=([A-Za-z0-9_-]+)/.exec(body) : null;
-  return m ? m[1] : null;
+  if (!body) return null;
+  const direct = /APP_ENV=([A-Za-z0-9_-]+)/.exec(body);
+  if (direct) return direct[1];
+  const loader = /with-env\.js\s+([A-Za-z0-9_-]+)/.exec(body);
+  if (loader) return /^prod/i.test(loader[1]) ? 'production' : 'development';
+  const file = /--env-file[= ]\S*\.env\.([A-Za-z0-9_-]+)/.exec(body);
+  if (file) return /^prod/i.test(file[1]) ? 'production' : 'development';
+  return null;
+}
+
+function bodyEnvFiles(body) {
+  const out = [];
+  if (!body) return out;
+  const re = /--env-file[= ]([A-Za-z0-9_./-]+)/g;
+  let m = re.exec(body);
+  while (m) {
+    const file = m[1];
+    if (!file.includes('..') && !file.startsWith('/') && !out.includes(file)) out.push(file);
+    m = re.exec(body);
+  }
+  return out;
+}
+
+function isProdScript(name, body) {
+  return /(^|[:_.-])(prod|production)($|[:_.-])/i.test(name) || bodyAppEnv(body) === 'production';
+}
+
+function runPrefix(root, dir) {
+  let cur = dir;
+  for (let i = 0; i < 8; i += 1) {
+    if (fs.existsSync(path.join(cur, 'pnpm-lock.yaml'))) return 'pnpm run ';
+    if (fs.existsSync(path.join(cur, 'yarn.lock'))) return 'yarn run ';
+    if (fs.existsSync(path.join(cur, 'bun.lockb')) || fs.existsSync(path.join(cur, 'bun.lock'))) return 'bun run ';
+    if (cur === root) break;
+    const up = path.dirname(cur);
+    if (up === cur || !isInside(root, up)) break;
+    cur = up;
+  }
+  return 'npm run ';
 }
 
 function readText(file) {
@@ -268,6 +304,18 @@ function makeAction(o) {
   };
 }
 
+function splitEnvs(action) {
+  const t = action.targets || {};
+  if (!t.local || !t.production) return [action];
+  const local = Object.assign({}, action, { targets: { local: t.local } });
+  const prod = Object.assign({}, action, {
+    id: action.id + ':production',
+    title: action.title + ' (production)',
+    targets: { production: t.production },
+  });
+  return [local, prod];
+}
+
 function simpleAction(prefix, label, rel, name, cmd, risk) {
   return makeAction({
     id: prefix + ':' + rel + ':' + name,
@@ -286,54 +334,40 @@ function detectNode(dir, rel, actions, suites) {
   const { scripts, deps } = readPackage(dir);
   const runner = deps.vitest ? 'vitest' : deps.jest ? 'jest' : null;
   const hasSuite = !!(runner && scripts.test);
-  const longRunRe = /(^|:)(start|dev|serve|watch|debug)(:|$)/;
-  const groups = new Map();
+  const longRunRe = /(^|:)(start|dev|serve|watch|debug|studio)(:|$)/;
+  const file = rel === '.' ? 'package.json' : rel + '/package.json';
   for (const name of Object.keys(scripts)) {
     if (SKIP_SCRIPTS.has(name) || !SCRIPT_NAME_RE.test(name)) continue;
     if (name === 'test' && hasSuite) continue;
     const hook = /^(pre|post)(.+)$/.exec(name);
     if (hook && scripts[hook[2]]) continue;
-    const isProd = /:prod(uction)?$/.test(name);
-    const base = name.replace(/:(prod(uction)?|local)$/, '');
-    const info = classifyTool(base);
-    let key = info.needsDb ? base : name;
-    let slot = info.needsDb && isProd ? 'production' : 'local';
-    const taken = groups.get(key);
-    if (taken && taken.names[slot]) {
-      key = name;
-      slot = 'local';
-    }
-    if (!groups.has(key)) groups.set(key, { info, names: {} });
-    groups.get(key).names[slot] = name;
-  }
-  for (const [key, group] of groups) {
-    const info = group.info;
-    const names = group.names;
-    const targets = {};
-    if (names.local) targets.local = { script: names.local, appEnv: bodyAppEnv(scripts[names.local]) || 'development' };
-    if (names.production) targets.production = { script: names.production, appEnv: bodyAppEnv(scripts[names.production]) || 'production' };
-    const longRunning = longRunRe.test(key);
+    const body = String(scripts[name] || '');
+    const info = classifyTool(name);
+    const prod = isProdScript(name, body);
+    const longRunning = longRunRe.test(name);
     let section = rel === '.' ? 'Scripts' : rel.charAt(0).toUpperCase() + rel.slice(1);
     if (info.page === 'seeds') section = 'Seeds';
     else if (info.page === 'database') section = 'Database';
     else if (longRunning) section = 'Dev servers' + (rel === '.' ? '' : ' / ' + rel);
+    const appEnv = bodyAppEnv(body) || (prod ? 'production' : 'development');
+    const target = { script: name, appEnv };
     actions.push({
-      id: 'pkg:' + rel + ':' + key,
+      id: 'pkg:' + rel + ':' + name,
       page: info.page,
       section,
-      title: key,
-      summary: 'Runs "npm run ' + (names.local || names.production) + '" in ' + where(rel) + '. Read the script in package.json to see exactly what it does.',
+      title: name,
+      summary: 'Runs the "' + name + '" script from ' + file + '.',
       risk: info.risk,
       warn: longRunning ? 'This keeps running until you press Stop. Other console jobs for this repository wait until it ends.' : null,
       warnProd: info.needsDb ? 'This targets the PRODUCTION database. Take a backup first.' : null,
-      does: ['Runs the npm script "' + key + '" from ' + (rel === '.' ? 'the repo root' : rel + '/package.json') + '.'],
+      does: ['Runs: ' + (body.length > 220 ? body.slice(0, 220) + '...' : body)],
       changes: info.risk === 'readonly' ? ['Nothing the console knows about.'] : ['Whatever the script does. Review it before running.'],
       keeps: null,
       twice: null,
       order: null,
       needsDb: info.needsDb,
       cwd: rel,
-      targets,
+      targets: prod ? { production: target } : { local: target },
       autoAnswer: null,
     });
   }
@@ -404,8 +438,8 @@ function detectPhp(repoPath, dir, rel) {
       );
     }
     const seederFiles = findFiles(path.join(dir, 'database', 'seeders'), /Seeder\.php$/, 2).slice(0, 20);
-    for (const file of seederFiles) {
-      const cls = path.basename(file, '.php');
+    for (const seeder of seederFiles) {
+      const cls = path.basename(seeder, '.php');
       if (cls === 'DatabaseSeeder' || !/^[A-Za-z0-9_]+$/.test(cls)) continue;
       const cmd = 'php artisan db:seed --class=' + cls;
       out.push(
@@ -470,8 +504,8 @@ function detectPython(repoPath, dir, rel) {
   if (deps.includes('mypy')) out.push(simpleAction('py', label, rel, 'mypy', prefix + 'mypy .', 'readonly'));
   if (deps.includes('pytest')) out.push(simpleAction('py', label, rel, 'pytest', prefix + 'pytest', 'readonly'));
   const seedFiles = findFiles(dir, /^seed.*\.py$/i, 3).slice(0, 8);
-  for (const file of seedFiles) {
-    const relFile = toPosix(path.relative(dir, file));
+  for (const seedFile of seedFiles) {
+    const relFile = toPosix(path.relative(dir, seedFile));
     if (!SAFE_PATH_RE.test(relFile) || /(^|\/)tests?\//.test(relFile)) continue;
     const cmd = py + ' ' + relFile;
     out.push(
@@ -591,6 +625,7 @@ function detectCMake(repoPath, dir, rel) {
     ['ctest', 'ctest --test-dir build', 'readonly'],
   ].map(([name, cmd, risk]) => simpleAction('cmake', 'CMake', rel, name, cmd, risk));
 }
+
 function detectJava(repoPath, dir, rel) {
   const has = (name) => fs.existsSync(path.join(dir, name));
   const out = [];
@@ -607,9 +642,6 @@ function detectJava(repoPath, dir, rel) {
   }
   return out;
 }
-
-const PROJECT_MARKERS = new Set(['package.json', 'composer.json', 'pyproject.toml', 'requirements.txt', 'manage.py', 'go.mod', 'Cargo.toml', 'Makefile', 'makefile', 'CMakeLists.txt', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Gemfile']);
-const GROUP_DIRS = ['apps', 'packages', 'services', 'libs', 'modules', 'projects'];
 
 function hasProjectMarker(dir) {
   return listDir(dir).some((e) => e.isFile() && (PROJECT_MARKERS.has(e.name) || /\.(sln|slnx|csproj)$/i.test(e.name)));
@@ -654,72 +686,7 @@ function detect(repoPath) {
       }
     }
   }
-  return { actions, suites };
-}
-
-function normalizeManifest(parsed) {
-  const actions = [];
-  for (const a of Array.isArray(parsed.actions) ? parsed.actions : []) {
-    if (!a || typeof a.id !== 'string' || typeof a.title !== 'string') continue;
-    const targets = a.targets && typeof a.targets === 'object' ? a.targets : { local: { script: a.script, node: a.node, command: a.command, appEnv: a.appEnv } };
-    actions.push({
-      id: a.id,
-      page: ['seeds', 'database'].includes(a.page) ? a.page : 'scripts',
-      section: a.section || 'Scripts',
-      title: a.title,
-      summary: a.summary || '',
-      risk: RISKS.includes(a.risk) ? a.risk : 'changes',
-      warn: a.warn || null,
-      warnProd: a.warnProd || null,
-      does: Array.isArray(a.does) ? a.does : [],
-      changes: Array.isArray(a.changes) ? a.changes : [],
-      keeps: a.keeps || null,
-      twice: a.twice || null,
-      order: a.order || null,
-      needsDb: a.needsDb !== false && ['seeds', 'database'].includes(a.page),
-      cwd: a.cwd || '.',
-      targets,
-      autoAnswer: a.autoAnswer && typeof a.autoAnswer.when === 'string' ? { when: a.autoAnswer.when } : null,
-    });
-  }
-  const suites = [];
-  for (const s of Array.isArray(parsed.suites) ? parsed.suites : []) {
-    if (!s || typeof s.id !== 'string' || !['jest', 'vitest'].includes(s.runner)) continue;
-    suites.push({
-      id: s.id,
-      title: s.title || s.id + ' tests',
-      runner: s.runner,
-      command: suiteCommand(s.runner),
-      cwd: s.cwd || '.',
-      dir: s.dir || 'src',
-    });
-  }
-  return { actions, suites };
-}
-
-function scriptKey(repoPath, cwd, script) {
-  return path.resolve(repoPath, cwd || '.') + '|' + script;
-}
-
-function mergeDetected(repoPath, normalized) {
-  const ids = new Set(normalized.actions.map((a) => a.id));
-  const used = new Set();
-  for (const a of normalized.actions) {
-    for (const t of Object.values(a.targets || {})) {
-      if (t && t.script) used.add(scriptKey(repoPath, a.cwd, t.script));
-    }
-  }
-  const found = detect(repoPath);
-  const extra = found.actions.filter((a) => {
-    if (ids.has(a.id)) return false;
-    return !Object.values(a.targets).some((t) => t && t.script && used.has(scriptKey(repoPath, a.cwd, t.script)));
-  });
-  const suiteIds = new Set(normalized.suites.map((s) => s.id));
-  const extraSuites = found.suites.filter((s) => !suiteIds.has(s.id));
-  return {
-    actions: normalized.actions.concat(extra),
-    suites: normalized.suites.concat(extraSuites),
-  };
+  return { actions: actions.flatMap(splitEnvs), suites };
 }
 
 function load(repoPath) {
@@ -729,13 +696,12 @@ function load(repoPath) {
 function planTarget(ctx, item, t) {
   const root = ctx.repoPath;
   const cwd = path.resolve(root, item.cwd || '.');
-  const blocked = ctx.source === 'manifest' && !ctx.trusted;
   const plan = {
     display: '',
     command: '',
     cwd,
     missing: false,
-    blocked,
+    blocked: false,
     appEnv: 'development',
     scriptBody: null,
     target: null,
@@ -748,19 +714,13 @@ function planTarget(ctx, item, t) {
     return plan;
   }
   if (t.script) {
-    plan.display = 'npm run ' + t.script;
+    plan.display = runPrefix(root, cwd) + t.script;
     plan.command = plan.display;
     if (!SCRIPT_NAME_RE.test(String(t.script))) plan.missing = true;
     else {
       plan.scriptBody = readPackage(cwd).scripts[t.script] || null;
       if (!plan.scriptBody) plan.missing = true;
     }
-  } else if (t.node) {
-    const rel = String(t.node);
-    plan.display = 'node ' + rel;
-    plan.command = 'node "' + rel + '"';
-    const full = path.resolve(cwd, rel);
-    if (!NODE_FILE_RE.test(rel) || !isInside(root, full) || !fs.existsSync(full)) plan.missing = true;
   } else if (typeof t.command === 'string' && t.command.trim()) {
     plan.display = t.command.trim();
     plan.command = plan.display;
@@ -768,7 +728,7 @@ function planTarget(ctx, item, t) {
     plan.missing = true;
   }
   plan.appEnv = bodyAppEnv(plan.scriptBody) || (typeof t.appEnv === 'string' && /^[A-Za-z0-9_-]+$/.test(t.appEnv) ? t.appEnv : 'development');
-  plan.target = resolveTarget(cwd, plan.appEnv);
+  plan.target = resolveTarget(cwd, plan.appEnv, bodyEnvFiles(plan.scriptBody));
   plan.remote = !!plan.target.remote;
   plan.strong = plan.appEnv === 'production' || plan.remote;
   return plan;
@@ -849,14 +809,8 @@ function getContext(repoPath) {
   return { source: ctx.source, trusted: ctx.trusted, hash: ctx.hash };
 }
 
-function trust(repoPath, hash) {
-  const ctx = load(repoPath);
-  if (ctx.source !== 'manifest') throw new Error('This repository has no console manifest to trust.');
-  if (!hash || hash !== ctx.hash) throw new Error('The manifest changed since you reviewed it. Reload and review it again.');
-  const map = readTrust();
-  map[repoPath] = hash;
-  writeTrust(map);
-  return true;
+function trust() {
+  throw new Error('Repo Console no longer uses a console manifest, so there is nothing to trust.');
 }
 
 function isTrusted(key, hash) {
