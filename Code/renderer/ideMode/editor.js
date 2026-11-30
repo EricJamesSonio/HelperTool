@@ -403,7 +403,7 @@ function diagAt(x, y) {
   if (!diag.list.length) return null;
   const ta = els.ta;
   const r = ta.getBoundingClientRect();
-  const px = x - r.left + ta.scrollLeft - 12;
+  const px = x - r.left + curX() - 12;
   const py = y - r.top + ta.scrollTop - PAD;
   if (px < 0 || py < 0) return null;
   const line = Math.floor(py / LH) + 1;
@@ -855,8 +855,9 @@ function renderTabs() {
 
 function syncTransform() {
   const ta = els.ta;
+  const x = curX();
   const y = Math.max(0, rendered.from) * LH + PAD - ta.scrollTop;
-  const tr = 'translate(' + (-ta.scrollLeft) + 'px,' + y + 'px)';
+  const tr = 'translate(' + (-x) + 'px,' + y + 'px)';
   els.hlInner.style.transform = tr;
   els.findInner.style.transform = tr;
   els.diagInner.style.transform = tr;
@@ -866,6 +867,7 @@ function syncTransform() {
     const t = activeTab();
     return isText(t) ? { path: t.path, saved: t.saved } : null;
   }, Math.max(0, rendered.from), rendered.to, y);
+  updateHs();
 }
 
 function clearPulse() {
@@ -2389,19 +2391,102 @@ function applyScrollSpace() {
   if (!els || !els.ta) return;
   const code = els.ta.parentElement;
   if (!code) return;
+  ensureHs();
   if (typeof ResizeObserver === 'function' && !spaceRo) {
     spaceRo = new ResizeObserver(() => applyScrollSpace());
     spaceRo.observe(code);
   }
   const w = code.clientWidth;
   if (!w) return;
-  const right = Math.max(160, Math.round(w * 0.45));
   const bottom = SPACE_LINES * LH + PAD;
-  const key = right + ':' + bottom;
-  if (key === spaceKey) return;
-  spaceKey = key;
-  els.ta.style.setProperty('padding-right', right + 'px', 'important');
-  els.ta.style.setProperty('padding-bottom', bottom + 'px', 'important');
+  const key = String(bottom);
+  if (key !== spaceKey) {
+    spaceKey = key;
+    els.ta.style.setProperty('padding-right', '12px', 'important');
+    els.ta.style.setProperty('padding-bottom', bottom + 'px', 'important');
+  }
+  updateHs();
+}
+let hs = { el: null, inner: null, vx: 0, w: -1 };
+
+function taMaxX() {
+  return Math.max(0, els.ta.scrollWidth - els.ta.clientWidth);
+}
+
+function vMaxX() {
+  const m = taMaxX();
+  if (m <= 0) return 0;
+  return m + Math.max(160, Math.round(els.ta.clientWidth * 0.45));
+}
+
+function curX() {
+  const sl = els.ta.scrollLeft;
+  const m = taMaxX();
+  if (Math.abs(sl - Math.min(hs.vx, m)) > 1) hs.vx = sl;
+  return hs.vx;
+}
+
+function setVx(x) {
+  const ta = els.ta;
+  curX();
+  const nx = Math.max(0, Math.min(vMaxX(), x));
+  hs.vx = nx;
+  const t = Math.min(nx, taMaxX());
+  if (Math.abs(ta.scrollLeft - t) > 0.5) ta.scrollLeft = t;
+  syncTransform();
+  schedule();
+  minimap.sync();
+  scheduleSave();
+}
+
+function updateHs() {
+  if (!hs.el) {
+    ensureHs();
+    if (!hs.el) return;
+  }
+  const ta = els.ta;
+  const vmax = vMaxX();
+  hs.el.hidden = vmax <= 0;
+  if (vmax <= 0) return;
+  hs.el.style.right = (ta.offsetWidth - ta.clientWidth) + 'px';
+  const w = vmax + ta.clientWidth;
+  if (hs.w !== w) {
+    hs.w = w;
+    hs.inner.style.width = w + 'px';
+  }
+  if (Math.abs(hs.el.scrollLeft - hs.vx) > 1) hs.el.scrollLeft = hs.vx;
+}
+
+function onHWheel(e) {
+  if (e.ctrlKey) return;
+  const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
+  if (!horiz) return;
+  e.preventDefault();
+  const d = e.deltaMode === 1 ? horiz * 20 : horiz;
+  setVx(curX() + d);
+}
+
+function ensureHs() {
+  if (hs.el || !els || !els.ta || !els.ta.parentElement) return;
+  if (!document.getElementById('ideHsCss')) {
+    const st = document.createElement('style');
+    st.id = 'ideHsCss';
+    st.textContent = '.ide-hs{position:absolute;left:0;bottom:0;z-index:4;height:14px;overflow-x:scroll;overflow-y:hidden;background:var(--bg-base)}.ide-hs-in{height:1px}.ide-ta::-webkit-scrollbar:horizontal{height:0;display:none}';
+    document.head.appendChild(st);
+  }
+  const el = document.createElement('div');
+  el.className = 'ide-hs';
+  el.hidden = true;
+  const inner = document.createElement('div');
+  inner.className = 'ide-hs-in';
+  el.appendChild(inner);
+  els.ta.parentElement.appendChild(el);
+  hs.el = el;
+  hs.inner = inner;
+  el.addEventListener('scroll', () => {
+    if (Math.abs(el.scrollLeft - hs.vx) > 1) setVx(el.scrollLeft);
+  });
+  els.ta.addEventListener('wheel', onHWheel, { passive: false });
 }
 
 document.addEventListener('ide:tabs-rendered', () => applyScrollSpace());
@@ -2706,7 +2791,7 @@ function linkSpecAt(text, col) {
 function linkPoint(e) {
   const ta = els.ta;
   const r = ta.getBoundingClientRect();
-  const px = e.clientX - r.left + ta.scrollLeft - 12;
+  const px = e.clientX - r.left + curX() - 12;
   const py = e.clientY - r.top + ta.scrollTop - PAD;
   if (px < 0 || py < 0) return null;
   const line = Math.floor(py / LH);
