@@ -2371,9 +2371,7 @@ const CENTER_MIN_H = 120;
 let centerRaf = 0;
 
 function centerCaret() {
-  if (!els) return;
-  const ta = els.ta;
-  if (ta.style.paddingBottom) ta.style.paddingBottom = '';
+  applyScrollSpace();
 }
 
 function scheduleCenter() {
@@ -2383,6 +2381,31 @@ function scheduleCenter() {
     centerCaret();
   });
 }
+const SPACE_LINES = 5;
+let spaceRo = null;
+let spaceKey = '';
+
+function applyScrollSpace() {
+  if (!els || !els.ta) return;
+  const code = els.ta.parentElement;
+  if (!code) return;
+  if (typeof ResizeObserver === 'function' && !spaceRo) {
+    spaceRo = new ResizeObserver(() => applyScrollSpace());
+    spaceRo.observe(code);
+  }
+  const w = code.clientWidth;
+  if (!w) return;
+  const right = Math.max(160, Math.round(w * 0.45));
+  const bottom = SPACE_LINES * LH + PAD;
+  const key = right + ':' + bottom;
+  if (key === spaceKey) return;
+  spaceKey = key;
+  els.ta.style.setProperty('padding-right', right + 'px', 'important');
+  els.ta.style.setProperty('padding-bottom', bottom + 'px', 'important');
+}
+
+document.addEventListener('ide:tabs-rendered', () => applyScrollSpace());
+
 function onInput() {
   histRecord();
   textChanged = true;
