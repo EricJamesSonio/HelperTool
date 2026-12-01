@@ -229,9 +229,26 @@ function panelHtml() {
 function position() {
   if (!panel || !btn) return;
   const r = btn.getBoundingClientRect();
-  panel.style.top = Math.round(r.bottom + 6) + 'px';
-  panel.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
-  panel.style.maxHeight = Math.max(240, window.innerHeight - r.bottom - 18) + 'px';
+  const rail = !!(btn.closest && btn.closest('#ideActivityBar'));
+  if (!rail) {
+    panel.style.top = Math.round(r.bottom + 6) + 'px';
+    panel.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+    panel.style.left = 'auto';
+    panel.style.bottom = 'auto';
+    panel.style.maxHeight = Math.max(240, window.innerHeight - r.bottom - 18) + 'px';
+    return;
+  }
+  const onRight = document.body.classList.contains('ide-sb-right');
+  panel.style.top = 'auto';
+  panel.style.bottom = Math.max(8, Math.round(window.innerHeight - r.bottom)) + 'px';
+  if (onRight) {
+    panel.style.left = 'auto';
+    panel.style.right = Math.round(window.innerWidth - r.left + 6) + 'px';
+  } else {
+    panel.style.right = 'auto';
+    panel.style.left = Math.round(r.right + 6) + 'px';
+  }
+  panel.style.maxHeight = Math.max(240, Math.round(r.bottom - 12)) + 'px';
 }
 
 function render() {
