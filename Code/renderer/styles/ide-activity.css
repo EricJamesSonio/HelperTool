@@ -1,0 +1,132 @@
+.ide-activity {
+  display: none;
+}
+
+body.ide-mode .ide-activity {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex: 0 0 48px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  order: -1;
+  width: 48px;
+  padding: 4px 0;
+  background: var(--bg-base);
+  border-right: 1px solid var(--border-default);
+}
+
+body.ide-mode.ide-sb-right .ide-activity {
+  order: 4;
+  border-right: 0;
+  border-left: 1px solid var(--border-default);
+}
+
+body[data-ide-theme][data-ide-chrome="1"] #ideActivityBar {
+  --bg-base: var(--th-bg);
+  --bg-surface: var(--th-sf);
+  --bg-elevated: var(--th-el);
+  --bg-hover: color-mix(in srgb, var(--th-fg) 8%, transparent);
+  --bg-active: color-mix(in srgb, var(--th-fg) 14%, transparent);
+  --border-subtle: color-mix(in srgb, var(--th-fg) 11%, transparent);
+  --border-default: color-mix(in srgb, var(--th-fg) 20%, transparent);
+  --text-primary: var(--th-fg);
+  --text-secondary: var(--th-fg2);
+  --text-muted: var(--th-mu);
+  --accent: var(--th-ac);
+  --accent-dim: color-mix(in srgb, var(--th-ac) 16%, transparent);
+  --accent-border: color-mix(in srgb, var(--th-ac) 40%, transparent);
+}
+
+#ideActivityBar .ide-ab-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+body.ide-mode #ideActivityBar .ide-ab-group > button {
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  transform: none !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 44px;
+  margin: 0 !important;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.12s, background 0.12s;
+}
+
+body.ide-mode #ideActivityBar .ide-ab-group > button:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text-primary);
+}
+
+body.ide-mode #ideActivityBar .ide-ab-group > button:is(.on, .is-open, .open) {
+  color: var(--text-primary);
+}
+
+body.ide-mode #ideActivityBar .ide-ab-group > button.is-live {
+  color: var(--accent);
+}
+
+#ideActivityBar .ide-ab-group > button svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+#ideActivityBar .ide-ab-group > button::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+body.ide-sb-right #ideActivityBar .ide-ab-group > button::before {
+  left: auto;
+  right: 0;
+}
+
+#ideActivityBar .ide-ab-group > button:is(.on, .is-open, .open)::before {
+  opacity: 1;
+}
+
+#ideActivityBar .ide-ext-count,
+#ideActivityBar .ide-hx-count {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  margin: 0;
+  box-shadow: 0 0 0 2px var(--bg-base);
+}
+
+#ideActivityBar .ide-cs-dot {
+  top: 9px;
+  right: 11px;
+}
+
+body.ide-mode .rl-overlay {
+  left: 48px !important;
+}
+
+body.ide-mode.ide-sb-right .rl-overlay {
+  left: 0 !important;
+  right: 48px !important;
+}
