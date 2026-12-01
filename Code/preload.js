@@ -1065,3 +1065,10 @@ contextBridge.exposeInMainWorld('pdfWriterAPI', {
   analyze: (payload) => ipcRenderer.invoke('pdfMaster:analyzeWriter', payload),
   write:   (payload) => ipcRenderer.invoke('pdfMaster:writePdf', payload),
 });
+contextBridge.exposeInMainWorld('ideDbAPI', {
+    detect: (root) => ipcRenderer.invoke('ideDb:detect', { root }),
+    open: (file) => ipcRenderer.invoke('ideDb:open', { file }),
+    schema: (payload) => ipcRenderer.invoke('ideDb:schema', payload),
+    rows: (payload) => ipcRenderer.invoke('ideDb:rows', payload),
+    query: (payload) => ipcRenderer.invoke('ideDb:query', payload),
+});
