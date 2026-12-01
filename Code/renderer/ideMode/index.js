@@ -263,7 +263,7 @@ function createButton() {
   btn.title = 'Toggle IDE mode (VS Code style explorer and editor)';
   btn.innerHTML = BTN_ICON + 'IDE';
   btn.addEventListener('click', () => setActive(!active));
-  host.insertBefore(btn, host.firstChild);
+  host.appendChild(btn);
   createNavSearch();
 }
 
