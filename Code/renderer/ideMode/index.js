@@ -466,3 +466,6 @@ if (document.readyState === 'loading') {
 import('./theme.js')
   .then((m) => m.init())
   .catch((err) => console.error('[IDE] theme failed to load:', err));
+import('./activityBar.js')
+  .then((m) => m.init())
+  .catch((err) => console.error('[IDE] activity bar failed to load:', err));
