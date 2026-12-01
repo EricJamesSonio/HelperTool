@@ -1,10 +1,13 @@
 import { esc } from './highlight.js';
+import * as dbViewer from './dbViewer.js';
+import * as ext from './extensions/index.js';
+
 
 const IMAGE = new Set('png jpg jpeg jfif gif webp bmp ico avif apng'.split(' '));
 const VIDEO = new Set('mp4 m4v webm ogv mov mkv avi'.split(' '));
 const AUDIO = new Set('mp3 wav ogg oga m4a aac flac opus weba'.split(' '));
 const FONT = new Set('ttf otf woff woff2'.split(' '));
-const LABEL = { image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF', font: 'Font' };
+const LABEL = { image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF', font: 'Font', database: 'SQLite database' };
 const ZOOMS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const FONT_SIZES = [12, 16, 24, 36, 56];
 
@@ -26,6 +29,7 @@ export function mediaKind(name) {
   if (AUDIO.has(e)) return 'audio';
   if (FONT.has(e)) return 'font';
   if (e === 'pdf') return 'pdf';
+  if (e === 'db' || e === 'db3' || e === 'sqlite' || e === 'sqlite3') return 'database';
   return null;
 }
 
@@ -202,6 +206,17 @@ function showFont(url, name, my) {
     try { document.fonts.delete(face); } catch (_) {}
   };
 }
+function showDatabase(spec, my) {
+  ext.noteFile(spec.name);
+  if (!ext.isEnabled('database')) {
+    message('The Database viewer extension is turned off. Turn it on in Extensions (F3) to open ' + spec.name + '.');
+    return;
+  }
+  root.classList.add('ide-media-db');
+  dbViewer.show(root, spec, () => my === gen, info);
+  cleanup = () => dbViewer.destroy();
+}
+
 
 export function hide() {
   gen++;
@@ -209,7 +224,10 @@ export function hide() {
     try { cleanup(); } catch (_) {}
     cleanup = null;
   }
-  if (root) root.innerHTML = '';
+  if (root) {
+    root.classList.remove('ide-media-db');
+    root.innerHTML = '';
+  }
 }
 
 export function show(spec) {
@@ -222,6 +240,7 @@ export function show(spec) {
   else if (spec.kind === 'audio') showAudio(url, spec.name, my);
   else if (spec.kind === 'pdf') showPdf(url);
   else if (spec.kind === 'font') showFont(url, spec.name, my);
+  else if (spec.kind === 'database') showDatabase(spec, my);
   else message('No preview available for this file.');
 }
 

@@ -106,3 +106,11 @@ export function fileIcon(name) {
   const g = ICON_GROUP[ext] || (lower === 'dockerfile' ? 'cfg' : '');
   return '<span class="ide-fi" data-g="' + g + '" style="color:var(' + ic[1] + ')">' + esc(ic[0]) + '</span>';
 }
+EXT_ICON.db = ['DB', '--green'];
+EXT_ICON.db3 = ['DB', '--green'];
+EXT_ICON.sqlite = ['DB', '--green'];
+EXT_ICON.sqlite3 = ['DB', '--green'];
+ICON_GROUP.db = 'sql';
+ICON_GROUP.db3 = 'sql';
+ICON_GROUP.sqlite = 'sql';
+ICON_GROUP.sqlite3 = 'sql';
