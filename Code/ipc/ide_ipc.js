@@ -869,3 +869,4 @@ ipcMain.handle('ide:revertChanges', async (_event, args) => {
     return { success: false, error: err.message };
   }
 });
+require('./ideDb_ipc.js').register();
