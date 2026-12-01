@@ -1,8 +1,4 @@
 .ide-activity {
-  display: none;
-}
-
-body.ide-mode .ide-activity {
   position: relative;
   z-index: 3;
   display: flex;
@@ -21,7 +17,7 @@ body.ide-mode .ide-activity {
   border-right: 1px solid var(--border-default);
 }
 
-body.ide-mode .ide-activity::-webkit-scrollbar {
+.ide-activity::-webkit-scrollbar {
   display: none;
 }
 
@@ -29,6 +25,14 @@ body.ide-mode.ide-sb-right .ide-activity {
   order: 4;
   border-right: 0;
   border-left: 1px solid var(--border-default);
+}
+
+body:not(.ide-mode) #ideActivityBar .ide-ab-top {
+  display: none;
+}
+
+body:not(.ide-mode) #ideActivityBar .ide-ab-bottom {
+  flex: 1 1 auto;
 }
 
 body[data-ide-theme][data-ide-chrome="1"] #ideActivityBar {
@@ -54,7 +58,7 @@ body[data-ide-theme][data-ide-chrome="1"] #ideActivityBar {
   gap: 2px;
 }
 
-body.ide-mode #ideActivityBar .ide-ab-group > button {
+#ideActivityBar .ide-ab-group > button {
   position: relative !important;
   top: auto !important;
   left: auto !important;
@@ -64,10 +68,11 @@ body.ide-mode #ideActivityBar .ide-ab-group > button {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 48px;
-  height: 44px;
+  width: 48px !important;
+  min-width: 0 !important;
+  height: 44px !important;
   margin: 0 !important;
-  padding: 0;
+  padding: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
@@ -77,28 +82,28 @@ body.ide-mode #ideActivityBar .ide-ab-group > button {
   transition: color 0.12s, background 0.12s;
 }
 
-body.ide-mode #ideActivityBar .ide-ab-group > button:is([hidden], [style*="display: none"], [style*="display:none"]) {
+#ideActivityBar .ide-ab-group > button:is([hidden], [style*="display: none"], [style*="display:none"]) {
   display: none !important;
 }
 
-body.ide-mode #ideActivityBar .ide-ab-group > button:hover {
+#ideActivityBar .ide-ab-group > button:hover {
   background: var(--bg-hover) !important;
   color: var(--text-primary);
 }
 
-body.ide-mode #ideActivityBar .ide-ab-group > button:is(.on, .is-open, .open, .active) {
+#ideActivityBar .ide-ab-group > button:is(.on, .is-open, .open, .active) {
   color: var(--text-primary);
 }
 
-body.ide-mode #ideActivityBar .ide-ab-group > button.is-live {
+#ideActivityBar .ide-ab-group > button.is-live {
   color: var(--accent);
 }
 
-body.ide-mode #ideActivityBar .ide-ab-group > button.shortcut-configured {
+#ideActivityBar .ide-ab-group > button.shortcut-configured {
   color: var(--text-secondary);
 }
 
-body.ide-mode #ideActivityBar .ide-ab-group > button.shortcut-running {
+#ideActivityBar .ide-ab-group > button.shortcut-running {
   color: var(--green);
 }
 
@@ -106,6 +111,11 @@ body.ide-mode #ideActivityBar .ide-ab-group > button.shortcut-running {
   display: block;
   width: 22px;
   height: 22px;
+}
+
+#ideActivityBar .shortcut-label,
+#ideActivityBar .global-seeder-label {
+  display: none !important;
 }
 
 #ideActivityBar .ide-ab-group > button::before {
@@ -127,6 +137,10 @@ body.ide-sb-right #ideActivityBar .ide-ab-group > button::before {
 
 #ideActivityBar .ide-ab-group > button:is(.on, .is-open, .open, .active)::before {
   opacity: 1;
+}
+
+body:not(.ide-mode) #ideActivityBar .ide-ab-group > #gitAccountBtn {
+  margin-top: auto !important;
 }
 
 #ideActivityBar .ide-ext-count,

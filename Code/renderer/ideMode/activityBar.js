@@ -1,8 +1,10 @@
 const CSS_ID = 'ideActivityCss';
 const GIT_ID = 'gitAccountBtn';
-const DOCIGNORE_ID = 'editDocignoreBtn';
+const MAP_ONLY = ['shortcutModeBtn', 'globalSeederNavbarBtn'];
 
 const BOOK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="22" height="22"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>';
+
+const SHORTCUT_ICON = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" width="22" height="22"><path d="M13 2L4 11h5l-2 7 9-9h-5l2-7z"/></svg>';
 
 const TOP_IDS = ['ideCsBtn', 'ideExtBtn', 'ideHistoryBtn', 'ideThemeBtn'];
 const KEEP_IDS = ['ideModeBtn', 'refreshBtn'];
@@ -31,10 +33,6 @@ function inIdeMode() {
 
 function navRow() {
   return document.querySelector('.navbar-row--primary');
-}
-
-function navRight() {
-  return document.querySelector('.navbar-row--primary .navbar-section.right');
 }
 
 function syncReq() {
@@ -77,7 +75,7 @@ function build() {
   bar.className = 'ide-activity';
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-orientation', 'vertical');
-  bar.setAttribute('aria-label', 'IDE tools');
+  bar.setAttribute('aria-label', 'Tools');
   topGroup = document.createElement('div');
   topGroup.className = 'ide-ab-group ide-ab-top';
   bottomGroup = document.createElement('div');
@@ -95,10 +93,16 @@ function isTarget(el) {
   return KEEP_IDS.indexOf(el.id) === -1;
 }
 
-function navTargets() {
+function navTargets(withMapOnly) {
   const row = navRow();
   const out = [];
   if (!row) return out;
+  if (withMapOnly) {
+    for (const id of MAP_ONLY) {
+      const el = document.getElementById(id);
+      if (el && el.parentNode && !bar.contains(el)) out.push(el);
+    }
+  }
   for (const sec of Array.from(row.children)) {
     if (sec.classList.contains('search-section') || sec.classList.contains('center')) continue;
     if (sec.querySelector(':scope > #viewModeBtn')) continue;
@@ -113,11 +117,24 @@ function navTargets() {
   return out;
 }
 
+function ensureIcon(el) {
+  if (el.id !== 'shortcutModeBtn') return;
+  if (el.querySelector('svg')) return;
+  el.insertAdjacentHTML('afterbegin', SHORTCUT_ICON);
+}
+
 function stash(el) {
   if (homes.has(el) || !el.parentNode) return;
   const ph = document.createComment('ide-ab');
   el.parentNode.insertBefore(ph, el);
   homes.set(el, ph);
+  ensureIcon(el);
+}
+
+function restore(el) {
+  const ph = homes.get(el);
+  homes.delete(el);
+  if (ph && ph.parentNode) ph.parentNode.replaceChild(el, ph);
 }
 
 function place(els, group) {
@@ -151,40 +168,16 @@ function bottomEls(targets) {
   return out;
 }
 
-function restoreAll() {
-  if (!bar) return;
-  for (const pair of Array.from(homes)) {
-    const el = pair[0];
-    const ph = pair[1];
-    if (ph.parentNode) ph.parentNode.replaceChild(el, ph);
-  }
-  homes.clear();
-  const right = navRight();
-  if (!right) return;
-  for (const el of Array.from(bottomGroup.children)) {
-    if (el === reqBtn) continue;
-    if (el.id === GIT_ID) {
-      const anchor = document.getElementById(DOCIGNORE_ID);
-      if (anchor && right.contains(anchor)) {
-        anchor.insertAdjacentElement('afterend', el);
-        continue;
-      }
-    }
-    const ide = document.getElementById('ideModeBtn');
-    if (ide && ide.parentNode === right) right.insertBefore(el, ide);
-    else right.appendChild(el);
-  }
-}
-
 function ensure() {
   if (!build()) return;
-  if (!inIdeMode()) {
-    restoreAll();
-    place(topEls(), topGroup);
-    syncReq();
-    return;
+  const ide = inIdeMode();
+  if (ide) {
+    for (const id of MAP_ONLY) {
+      const el = document.getElementById(id);
+      if (el && homes.has(el)) restore(el);
+    }
   }
-  const targets = navTargets();
+  const targets = navTargets(!ide);
   for (const el of targets) stash(el);
   place(topEls(), topGroup);
   place(bottomEls(targets), bottomGroup);
