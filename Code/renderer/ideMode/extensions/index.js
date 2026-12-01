@@ -37,6 +37,7 @@ const GROUPS = [
   { id: 'php', name: 'PHP', ids: ['php', 'laravel'] },
   { id: 'dotnet', name: 'C#', ids: ['dotnet'] },
   { id: 'cpp', name: 'C / C++', ids: ['cpp'] },
+  { id: 'data', name: 'Data', ids: ['database'] },
   { id: 'tools', name: 'Tools', ids: ['prettier'] },
 ];
 const GROUP_OF = {};
@@ -105,7 +106,7 @@ function enabledCount() {
 
 function activeIds() {
   if (idsMemo) return idsMemo;
-  const list = EXTENSIONS.filter((e) => e.kind !== 'formatter' && isOn(e.id));
+  const list = EXTENSIONS.filter((e) => e.kind !== 'formatter' && e.kind !== 'viewer' && isOn(e.id));
   idsMemo = list.map((e) => e.id);
   extsMemo = new Set();
   for (const x of list) {
@@ -208,8 +209,10 @@ async function detect(force) {
   } catch (_) {
     res = null;
   }
+  const dbHit = await findDb(root);
   if (my !== detecting || root !== state.selectedRepoPath) return;
-  serverStacks = res && res.success && res.stacks ? res.stacks : {};
+  const base = res && res.success && res.stacks ? res.stacks : {};
+  serverStacks = dbHit ? Object.assign({}, base, { database: dbHit }) : base;
   const next = mergeStacks();
   const same = JSON.stringify(next) === JSON.stringify(stacks);
   stacks = next;
@@ -238,7 +241,8 @@ function mergeStacks() {
 
 export function noteFile(name) {
   if (!state.selectedRepoPath) return false;
-  const ids = stacksForFile(name);
+  const ids = stacksForFile(name).slice();
+  if (/\.(db|db3|sqlite|sqlite3)$/i.test(String(name || '')) && ids.indexOf('database') === -1) ids.push('database');
   let changed = false;
   for (const id of ids) {
     if (overrides[id] === 'off' || overrides[id] === 'on') continue;
@@ -265,6 +269,20 @@ export function noteFiles(names) {
 export function supports(name) {
   return stacksForFile(name).length > 0 || handles(name);
 }
+export function isEnabled(id) {
+  return isOn(id);
+}
+
+async function findDb(root) {
+  if (!window.ideDbAPI) return '';
+  try {
+    const res = await window.ideDbAPI.detect(root);
+    return res && res.success && res.found ? 'SQLite file ' + res.found : '';
+  } catch (_) {
+    return '';
+  }
+}
+
 
 export function redetect() {
   detect(true);
@@ -393,7 +411,7 @@ function debugContext() {
   const root = state.selectedRepoPath || '';
   const repo = root ? String(root).split(/[\\/]/).filter(Boolean).pop() : '';
   const extensions = EXTENSIONS
-    .filter((e) => e.kind !== 'formatter' && isOn(e.id))
+    .filter((e) => e.kind !== 'formatter' && e.kind !== 'viewer' && isOn(e.id))
     .map((e) => ({ id: e.id, name: e.name, badge: e.badge, color: e.color, langs: e.langs, fileExts: e.fileExts }));
   return { root, repoName: repo, extensions };
 }

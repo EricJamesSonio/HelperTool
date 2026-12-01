@@ -269,3 +269,20 @@ export const EXTENSIONS = [
 export function extById(id) {
   return EXTENSIONS.find((e) => e.id === id) || null;
 }
+EXTENSIONS.push({
+  id: 'database',
+  name: 'Database viewer (SQLite)',
+  badge: 'DB',
+  color: '--green',
+  kind: 'viewer',
+  desc: 'Opens SQLite database files as tables right in the editor: browse rows, filter, sort, see the structure and run read-only queries. Turns on by itself when the repo has a .db file.',
+  checks: [
+    'Browse every table and view with paging',
+    'Filter rows across all columns and sort by any column',
+    'See columns, keys, foreign keys, indexes and the CREATE statement',
+    'Run read-only SQL (SELECT, WITH, PRAGMA, EXPLAIN)',
+    'Files are opened read-only, nothing is changed',
+  ],
+  langs: ['.db', '.sqlite', '.sqlite3', '.db3'],
+  fileExts: [],
+});
