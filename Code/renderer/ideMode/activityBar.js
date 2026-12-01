@@ -155,7 +155,8 @@ function topEls() {
 
 function bottomEls(targets) {
   const git = document.getElementById(GIT_ID);
-  const keep = new Set([reqBtn, git]);
+  const doc = document.getElementById('editDocignoreBtn');
+  const keep = new Set([reqBtn, git, doc]);
   const out = [];
   for (const el of Array.from(bottomGroup.children)) {
     if (!keep.has(el)) out.push(el);
@@ -164,6 +165,7 @@ function bottomEls(targets) {
     if (!keep.has(el) && out.indexOf(el) === -1) out.push(el);
   }
   out.push(reqBtn);
+  if (doc) out.push(doc);
   if (git) out.push(git);
   return out;
 }

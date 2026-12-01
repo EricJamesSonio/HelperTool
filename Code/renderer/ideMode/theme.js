@@ -494,10 +494,12 @@ function makeBtn() {
 }
 
 function placeBtn() {
-  const ext = document.getElementById('ideExtBtn');
-  if (!ext || !ext.parentElement) return false;
+  const anchor = document.getElementById('ideExtBtn')
+    || document.getElementById('ideCsBtn')
+    || document.getElementById('ideNavSearch');
+  if (!anchor || !anchor.parentElement) return false;
   if (!btn) makeBtn();
-  if (btn.parentElement !== ext.parentElement) ext.parentElement.appendChild(btn);
+  if (btn.parentElement !== anchor.parentElement) anchor.parentElement.appendChild(btn);
   return true;
 }
 
