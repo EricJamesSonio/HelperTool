@@ -136,6 +136,118 @@ function fillNewTicketSelects(scope) {
   if (available) account.value = available.tabId;
 }
 
+const MAX_IMAGES = 5;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+let pendingImages = [];
+
+function imageNote(scope, text, error) {
+  const el = scope.querySelector('[data-images-note]');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.color = error ? 'var(--red)' : '';
+}
+
+function readImageFile(file, index) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read ' + (file.name || 'image')));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const comma = dataUrl.indexOf(',');
+      const ext = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1] || 'png';
+      const generic = !file.name || file.name === 'image.png';
+      resolve({
+        name: generic ? 'pasted-' + Date.now() + '-' + index + '.' + ext : file.name,
+        mimeType: file.type,
+        size: file.size,
+        dataBase64: dataUrl.slice(comma + 1),
+        previewUrl: dataUrl,
+      });
+
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderImageList(scope) {
+  const list = scope.querySelector('[data-images-list]');
+  if (!list) return;
+  list.replaceChildren();
+  pendingImages.forEach((image, index) => {
+    const item = node('div');
+    item.style.cssText = 'display:flex;align-items:center;gap:10px';
+    const thumb = document.createElement('img');
+    thumb.src = image.previewUrl;
+    thumb.alt = image.name;
+    thumb.style.cssText = 'width:56px;height:56px;object-fit:cover;border-radius:6px;border:1px solid var(--border-default)';
+    const label = node('span', 'atk-muted', image.name + ' \u00b7 ' + Math.max(1, Math.round(image.size / 1024)) + ' KB');
+    label.style.flex = '1';
+    label.style.overflowWrap = 'anywhere';
+    const remove = node('button', 'atk-btn atk-btn--ghost', 'Remove');
+    remove.type = 'button';
+    remove.addEventListener('click', () => {
+      pendingImages.splice(index, 1);
+      imageNote(scope, '', false);
+      renderImageList(scope);
+    });
+    item.append(thumb, label, remove);
+    list.appendChild(item);
+  });
+}
+
+async function addImageFiles(files, scope) {
+
+  const problems = [];
+  let index = 0;
+  for (const file of files) {
+    if (pendingImages.length >= MAX_IMAGES) {
+      problems.push('Up to ' + MAX_IMAGES + ' images per ticket.');
+      break;
+    }
+    if (!IMAGE_TYPES.includes(file.type)) {
+      problems.push((file.name || 'File') + ' is not PNG, JPEG, GIF or WebP.');
+      continue;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      problems.push((file.name || 'Image') + ' is larger than 8 MB.');
+      continue;
+    }
+    try {
+      index += 1;
+      pendingImages.push(await readImageFile(file, index));
+    } catch (err) {
+      problems.push(err.message);
+    }
+  }
+  imageNote(scope, problems.join(' '), problems.length > 0);
+  renderImageList(scope);
+}
+
+function wireImageInputs(scope) {
+  const addButton = scope.querySelector('[data-images-add]');
+  const fileInput = scope.querySelector('[name="imageFile"]');
+  if (addButton && fileInput) {
+    addButton.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+
+      const files = Array.from(fileInput.files || []);
+      fileInput.value = '';
+      addImageFiles(files, scope);
+    });
+  }
+  scope.addEventListener('paste', (event) => {
+    const items = Array.from((event.clipboardData && event.clipboardData.items) || []);
+    const files = items
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (!files.length) return;
+    event.preventDefault();
+    addImageFiles(files, scope);
+  });
+  renderImageList(scope);
+}
 async function submitNewTicket({ el }) {
   const prompt = el.querySelector('[name="prompt"]').value.trim();
   const repoPath = el.querySelector('[name="repo"]').value;
@@ -147,11 +259,19 @@ async function submitNewTicket({ el }) {
   const result = await api().create({
     repoPath,
     repoName: state.repos.find((item) => item.path === repoPath)?.name,
+
     prompt,
     accountId,
     serviceId: account.serviceId,
+    images: pendingImages.map((image) => ({
+      name: image.name,
+      mimeType: image.mimeType,
+      size: image.size,
+      dataBase64: image.dataBase64,
+    })),
   });
   if (!result || !result.ok) throw new Error((result && result.error) || 'Ticket could not be started');
+  pendingImages = [];
   notice('Ticket sent.');
   try {
     await refresh();
@@ -164,16 +284,20 @@ async function submitNewTicket({ el }) {
 
 function openNewTicketModal() {
   if (newTicketModal) return;
+  pendingImages = [];
   newTicketModal = openModal({
     title: 'New automation ticket',
     bodyHtml: newTicketFormTemplate(),
     submitText: 'Send ticket',
+
     onClose: () => {
       newTicketModal = null;
+      pendingImages = [];
     },
     onMount: (modal) => {
       modal.el.style.zIndex = '10001';
       fillNewTicketSelects(modal.el);
+      wireImageInputs(modal.el);
     },
     onSubmit: submitNewTicket,
   });

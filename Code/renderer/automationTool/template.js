@@ -6,6 +6,16 @@ export function newTicketFormTemplate() {
         <span class="atk-label">Prompt</span>
         <textarea name="prompt" rows="7" required placeholder="Describe the repository change"></textarea>
       </label>
+      <div class="atk-field">
+        <span class="atk-label">Images (optional)</span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="atk-btn" data-images-add>Import images</button>
+          <span class="atk-muted">or paste an image anywhere in this window</span>
+        </div>
+        <input type="file" name="imageFile" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+        <span class="atk-muted" data-images-note></span>
+        <div data-images-list style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
       <div class="atk-grid">
         <label class="atk-field">
           <span class="atk-label">Repository</span>
