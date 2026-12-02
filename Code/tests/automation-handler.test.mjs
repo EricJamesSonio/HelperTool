@@ -306,6 +306,19 @@ test('assistant completion markers wait for a human review acknowledgement', asy
   }
 });
 
+test('Researcher awaiting_next state does not replace HelperTool human review', async () => {
+  const { handler, ticket } = harness({ state: 'awaiting_human_review' });
+  const result = await handler.handleEvent({
+    ticketId: ticket.id,
+    kind: 'state',
+    from: 'llm_working',
+    to: 'awaiting_next',
+  });
+
+  assert.equal(result.ignored, true);
+  assert.equal(ticket.state, 'awaiting_human_review');
+});
+
 test('human-review follow-up is sent to the existing Researcher conversation', async () => {
   const { handler, ticket, calls, requests } = harness({
     state: 'awaiting_human_review',

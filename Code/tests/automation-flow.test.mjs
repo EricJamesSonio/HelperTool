@@ -16,7 +16,7 @@ test('unknown ticket states fail at the most recent known step instead of breaki
     events: [{ at: 110, from: 'draft', to: 'prompting' }],
   });
 
-  assert.equal(result.current, 2);
+  assert.equal(result.steps[result.current].def.key, 'prompt');
   assert.equal(result.ended, true);
   assert.equal(result.steps[result.current].status, 'failed');
   assert.equal(categoryOf('prompt_failed'), 'failed');
@@ -61,4 +61,50 @@ test('a follow-up keeps previous step visits complete and their timeline entries
   const history = ticketTimeline(ticket);
   assert.ok(entriesForStep(history, review).some((entry) => entry.title === 'First review reply'));
   assert.ok(history.some((entry) => entry.title === 'Human-review follow-up'));
+});
+
+test('progress steps follow repeated AI file-request and context-send cycles', () => {
+  const states = [
+    ['draft', 'queued'],
+    ['queued', 'waking'],
+    ['waking', 'prompting'],
+    ['prompting', 'llm_working'],
+    ['llm_working', 'reading_files'],
+    ['reading_files', 'sending_files'],
+    ['sending_files', 'llm_working'],
+    ['llm_working', 'reading_files'],
+    ['reading_files', 'sending_tree'],
+    ['sending_tree', 'llm_working'],
+    ['llm_working', 'applying'],
+    ['applying', 'awaiting_human_review'],
+  ];
+  const result = computeSteps({
+    state: 'awaiting_human_review',
+    createdAt: 100,
+    events: states.map(([from, to], index) => ({ at: 110 + index * 10, from, to })),
+  });
+
+  assert.deepEqual(result.steps.map((step) => step.def.key), [
+    'queued', 'wake', 'prompt', 'ai', 'read', 'send', 'ai',
+    'read', 'send', 'ai', 'apply', 'review',
+  ]);
+  assert.equal(result.steps.filter((step) => step.def.key === 'ai').length, 3);
+  assert.equal(result.steps.filter((step) => step.def.key === 'read').length, 2);
+  assert.equal(result.steps[result.current].status, 'waiting');
+});
+
+test('Researcher awaiting_next keeps the latest meaningful Helper step active', () => {
+  const result = computeSteps({
+    state: 'awaiting_next',
+    createdAt: 100,
+    events: [
+      { at: 110, from: 'applying', to: 'awaiting_human_review' },
+      { at: 120, from: 'awaiting_human_review', to: 'awaiting_next' },
+    ],
+  });
+
+  assert.equal(result.ended, false);
+  assert.equal(result.steps[result.current].def.key, 'review');
+  assert.equal(result.steps[result.current].status, 'waiting');
+  assert.equal(categoryOf('awaiting_next'), 'active');
 });

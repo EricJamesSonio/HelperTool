@@ -167,7 +167,20 @@ test('automation prompt includes HelperTool context, repository scope and respon
 test('ticket store persists, transitions and filters tickets', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-ticket-store-'));
   try {
+    fs.writeFileSync(path.join(dir, 'automation-tickets.json'), JSON.stringify({
+      tickets: [{
+        id: 'legacy-review',
+        state: 'awaiting_next',
+        createdAt: 1,
+        updatedAt: 2,
+        events: [
+          { at: 1, from: 'applying', to: 'awaiting_human_review' },
+          { at: 2, from: 'awaiting_human_review', to: 'awaiting_next' },
+        ],
+      }],
+    }));
     ticketStore.init({ getPath: () => dir });
+    assert.equal(ticketStore.get('legacy-review').state, 'awaiting_human_review');
     const created = ticketStore.create({
       repoPath: path.join(dir, 'repo'),
       prompt: 'Implement a feature',
@@ -182,12 +195,15 @@ test('ticket store persists, transitions and filters tickets', () => {
     assert.deepEqual(ticketStore.get(created.id).processedEventIds, ['job-1:event-1']);
     assert.ok(created.timeline.some((event) => event.kind === 'task' && event.text === 'Implement a feature'));
     assert.ok(ticketStore.get(created.id).timeline.some((event) => event.kind === 'state' && event.to === 'queued'));
-    const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8')).tickets[0];
+    const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8'))
+      .tickets.find((ticket) => ticket.id === created.id);
     assert.equal(persisted.state, 'queued');
     assert.deepEqual(persisted.processedEventIds, ['job-1:event-1']);
     assert.equal(ticketStore.remove(created.id), true);
     assert.equal(ticketStore.get(created.id), null);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8')).tickets.length, 0);
+    const remaining = JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8')).tickets;
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].id, 'legacy-review');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
