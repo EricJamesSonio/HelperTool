@@ -9,7 +9,7 @@ process.on('unhandledRejection', (reason) => {
   console.error('[Main] Unhandled rejection:', reason?.message || String(reason));
 });
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen, Notification } = require('electron');
 const path = require('path');
 
 app.setName('ES Code');
@@ -48,6 +48,12 @@ const { initChatDb, closeChatDb } = require('./database/chatDb.js');
 const { initErrorCopDb } = require('./database/errorCopDb.js');
 const prefetchService = require('./ipc/prefetchService.js');
 const serviceTrackerIpc = require('./ipc/serviceTracker_ipc.js');
+const bridgeToken = require('./utils/bridge-token.js');
+const { createFlowServer } = require('./utils/flowServer.js');
+const { HELPER_PORT } = require('./utils/bridgeConfig.js');
+const ticketStore = require('./utils/ticketStore.js');
+const flowHistory = require('./utils/flowHistory.js');
+const { createAutomationHandler } = require('./utils/automation-handler.js');
 
 // Features whose code talks to the indexer process (indexer-service/indexer.js).
 // The process only runs while at least one of them is enabled.
@@ -76,6 +82,7 @@ app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
 
 let mainWindow;
 let tray;
+let flowServer;
 
 function getMainWindow() { return mainWindow; }
 
@@ -102,6 +109,55 @@ if (!gotTheLock) {
   app.whenReady().then(async () => {
     performance.mark('app:ready');
     console.log('[Main] App is ready');
+
+    bridgeToken.loadOrCreateToken();
+    ticketStore.init(app);
+    flowHistory.init(app);
+    const automationHandler = createAutomationHandler({
+      ticketStore,
+      docignoreUtils,
+      fileOps,
+      onTransition: (ticket, _from, to) => {
+        if (!['awaiting_human_review', 'failed'].includes(to)) return;
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) return;
+        const notification = new Notification({
+          title: to === 'awaiting_human_review' ? 'Automation review needed' : 'Automation ticket failed',
+          body: to === 'awaiting_human_review'
+            ? ticket.repoName + ' · ' + ticket.appliedFiles.length + ' file(s) applied'
+            : ticket.repoName + ' · ' + (ticket.error || 'Ticket failed'),
+        });
+        notification.on('click', () => {
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.focus();
+          mainWindow.webContents.send('automation:focus-ticket', ticket.id);
+        });
+        notification.show();
+      },
+      send: (channel, payload) => {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+          mainWindow.webContents.send(channel, payload);
+        }
+      },
+    });
+    flowServer = createFlowServer({
+      handleEvent: automationHandler.handleEvent,
+      getRepos: () => {
+        const cfg = config.readConfig() || {};
+        const projects = cfg.projects && typeof cfg.projects === 'object' ? cfg.projects : {};
+        return Object.keys(projects).map((repoPath) => ({
+          path: repoPath,
+          name: path.basename(repoPath),
+          active: cfg.activeProject === repoPath,
+        }));
+      },
+    });
+    flowServer.listen(HELPER_PORT).then((port) => {
+      console.log('[bridge] helper listening on 127.0.0.1:' + port);
+    }).catch((err) => {
+      console.error('[bridge] helper server failed to start:', err.message);
+    });
 
     const indexerDbPath = path.join(app.getPath('userData'), 'symbol-index', 'index.db');
 
@@ -216,6 +272,9 @@ if (!gotTheLock) {
 
   app.on('before-quit', () => {
     config.flushConfig();
+    if (flowServer) flowServer.close().catch((err) => {
+      console.error('[bridge] helper server failed to close:', err.message);
+    });
     cleanupAndExit(false);
   });
 }
@@ -235,6 +294,16 @@ function registerAllIpc(onRepoSelected, syncIndexer) {
   const safeRegister = (name, fn) => {
     try { fn(); } catch (e) { console.error(`[IPC] Failed to register ${name}:`, e); }
   };
+
+  safeRegister('automationTickets_ipc', () => require('./ipc/automationTickets_ipc.js').register({
+    app,
+    config,
+    getMainWindow,
+    send: (channel, payload) => {
+      const win = getMainWindow();
+      if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, payload);
+    },
+  }));
 
   const runSpread = (steps, gapMs) => {
     let i = 0;

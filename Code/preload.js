@@ -656,6 +656,32 @@ const automationBridge = {
   },
 };
 
+const automationTicketsBridge = {
+  automationTickets: {
+    list: (filter) => ipcRenderer.invoke('automationTickets:list', filter),
+    getAccounts: () => ipcRenderer.invoke('automationTickets:getAccounts'),
+    getRepos: () => ipcRenderer.invoke('automationTickets:getRepos'),
+    create: (ticket) => ipcRenderer.invoke('automationTickets:create', ticket),
+    cancel: (ticketId) => ipcRenderer.invoke('automationTickets:cancel', ticketId),
+    delete: (ticketId) => ipcRenderer.invoke('automationTickets:delete', ticketId),
+    markReviewed: (ticketId) => ipcRenderer.invoke('automationTickets:markReviewed', ticketId),
+    revert: (ticketId, options) => ipcRenderer.invoke('automationTickets:revert', { ticketId, options }),
+    openFlowTool: (repoPath) => ipcRenderer.invoke('automationTickets:openFlowTool', repoPath),
+    onTicket: (callback) => {
+      ipcRenderer.removeAllListeners('automation:ticket');
+      ipcRenderer.on('automation:ticket', (_event, ticket) => callback(ticket));
+    },
+    onOpenFlowTool: (callback) => {
+      ipcRenderer.removeAllListeners('automation:openFlowTool');
+      ipcRenderer.on('automation:openFlowTool', (_event, payload) => callback(payload));
+    },
+    onFocusTicket: (callback) => {
+      ipcRenderer.removeAllListeners('automation:focus-ticket');
+      ipcRenderer.on('automation:focus-ticket', (_event, ticketId) => callback(ticketId));
+    },
+  },
+};
+
 const opencodeBridge = {
   discover:           ()                            => ipcRenderer.invoke('opencode:discover'),
   listConversations:  (repoPath)                    => ipcRenderer.invoke('opencode:listConversations', { repoPath }),
@@ -818,6 +844,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ...codebaseMapBridge,
     ...graphifyBridge,
     ...automationBridge,
+    ...automationTicketsBridge,
     ...shortcutBridge,
     harnessRun: harnessBridge.harnessRun,
     harnessCheckStatus: harnessBridge.harnessCheckStatus,
