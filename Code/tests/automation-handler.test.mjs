@@ -29,6 +29,7 @@ function harness(ticketPatch = {}, overrides = {}) {
     log: [],
     events: [],
     timeline: [],
+    processedEventIds: [],
   }, ticketPatch);
   const calls = [];
   const store = {
@@ -42,6 +43,11 @@ function harness(ticketPatch = {}, overrides = {}) {
     },
     log: (_id, level, msg) => ticket.log.push({ level, msg }),
     addTimeline: (_id, event) => ticket.timeline.push(event),
+    recordProcessedEvent: (_id, eventId) => {
+      if (ticket.processedEventIds.includes(eventId)) return false;
+      ticket.processedEventIds.push(eventId);
+      return true;
+    },
   };
   const handler = createAutomationHandler(Object.assign({
     ticketStore: store,
@@ -103,7 +109,7 @@ test('mismatched repository echo fails without reading or sending files', async 
     });
     assert.equal(ticket.state, 'failed');
     assert.equal(ticket.error, 'repo_mismatch');
-    assert.deepEqual(calls, [{ mode: 'stop' }]);
+    assert.equal(calls[0].mode, 'stop');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -132,7 +138,7 @@ test('a short Claude progress update keeps the ticket working and resumes browse
   assert.equal(ticket.state, 'llm_working');
   assert.equal(ticket.error, '');
   assert.equal(ticket.progressReplyCount, 1);
-  assert.deepEqual(calls, [{ mode: 'continue_waiting' }]);
+  assert.equal(calls[0].mode, 'continue_waiting');
   assert.ok(ticket.timeline.some((event) => event.title === 'Claude is still working'));
 });
 
@@ -145,10 +151,10 @@ test('unrecognized non-progress replies still fail rather than waiting forever',
   });
   assert.equal(ticket.state, 'failed');
   assert.equal(ticket.error, 'unrecognized_reply');
-  assert.deepEqual(calls, [{ mode: 'stop' }]);
+  assert.equal(calls[0].mode, 'stop');
 });
 
-test('code changes use history, request human review and stop the researcher job', async () => {
+test('code changes use history and hold the researcher conversation for human review', async () => {
   const { handler, ticket, calls } = harness();
   await handler.handleEvent({
     ticketId: ticket.id,
@@ -158,7 +164,7 @@ test('code changes use history, request human review and stop the researcher job
   assert.equal(ticket.state, 'awaiting_human_review');
   assert.deepEqual(ticket.appliedFiles, ['src/change.js']);
   assert.equal(ticket.historyId, 'hist_1');
-  assert.deepEqual(calls, [{ mode: 'stop' }]);
+  assert.equal(calls[0].mode, 'hold_for_review');
   assert.ok(ticket.timeline.some((event) => event.kind === 'reply' && event.text.includes('<<<START')));
 });
 
@@ -257,7 +263,7 @@ test('malformed output requests one corrected reply and then applies valid block
     });
     assert.equal(ticket.state, 'awaiting_human_review');
     assert.deepEqual(ticket.appliedFiles, [relPath]);
-    assert.equal(calls[1].mode, 'stop');
+    assert.equal(calls[1].mode, 'hold_for_review');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -284,6 +290,45 @@ test('assistant completion markers wait for a human review acknowledgement', asy
     });
     assert.equal(ticket.state, 'awaiting_human_review');
     assert.equal(ticket.reviewAcked, false);
-    assert.deepEqual(calls, [{ mode: 'stop' }]);
+    assert.equal(calls[0].mode, 'hold_for_review');
+  }
+});
+
+test('human-review follow-up is sent to the existing Researcher conversation', async () => {
+  const { handler, ticket, calls } = harness({ state: 'awaiting_human_review' });
+  const result = await handler.sendFollowup(ticket.id, 'Polish the feature and add an edge case.');
+  assert.equal(result.ok, true);
+  assert.equal(ticket.state, 'prompting');
+  assert.equal(calls[0].mode, 'send_followup');
+  assert.equal(calls[0].text, 'Polish the feature and add an edge case.');
+  assert.ok(calls[0].commandId);
+  assert.ok(ticket.timeline.some((event) => event.title === 'Human-review follow-up'));
+});
+
+test('duplicate delivery of a Researcher reply is processed only once', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-reply-idempotency-'));
+  let applyCount = 0;
+  try {
+    const { handler, ticket } = harness({ state: 'llm_working', repoPath: dir }, {
+      flowHistory: {
+        applyWithHistory: async () => {
+          applyCount += 1;
+          return { created: ['src/change.js'], overwritten: [], patched: [], errors: [], historyId: 'hist_once' };
+        },
+      },
+    });
+    const event = {
+      ticketId: ticket.id,
+      eventId: 'job-1:reply-1',
+      kind: 'reply',
+      text: '^|output-results|^\n```text\nsrc/change.js\n<<<START\nconsole.log("done");\n<<<END\n```',
+    };
+    await handler.handleEvent(event);
+    const replay = await handler.handleEvent(event);
+    assert.equal(replay.duplicate, true);
+    assert.equal(applyCount, 1);
+    assert.deepEqual(ticket.processedEventIds, ['job-1:reply-1']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -9,6 +9,7 @@ import { processAutomationText, processText } from '../renderer/flowTool/process
 const require = createRequire(import.meta.url);
 const ticketStore = require('../utils/ticketStore.js');
 const fileSeeder = require('../utils/fileSeeder.js');
+const bridgeClient = require('../utils/bridgeClient.js');
 const { buildAutomationPrompt } = require('../utils/automationPrompt.js');
 
 test('processor classifies bridge protocol and parses code entries', () => {
@@ -31,6 +32,40 @@ test('output-results parsing accepts prose around complete file blocks', () => {
   assert.equal(output.kind, 'file_changes');
   assert.equal(output.review.entries.length, 1);
   assert.equal(output.review.entries[0].relPath, 'code/src/renderer/styles/theme.css');
+});
+
+test('automation code blocks reuse Flow Tool surgical path parsing', () => {
+  const output = processAutomationText('', '^|output-results|^\n```text\n'
+    + 'Code/renderer/automationTool/ui.js (Add after: imports)\n<<<START\nimport { openFlowTool } from "./flow.js";\n<<<END\n'
+    + 'Code/renderer/automationTool/ui.js (Replace: renderStepPanel)\n<<<START\nfunction renderStepPanel() {}\n<<<END\n```');
+  assert.equal(output.kind, 'file_changes');
+  assert.deepEqual(output.review.entries.map((entry) => ({
+    relPath: entry.relPath,
+    mode: entry.mode,
+    target: entry.target,
+  })), [
+    { relPath: 'Code/renderer/automationTool/ui.js', mode: 'addAfter', target: 'imports' },
+    { relPath: 'Code/renderer/automationTool/ui.js', mode: 'update', target: 'renderStepPanel' },
+  ]);
+});
+
+test('bridge retries transient failures with the same idempotency payload', async () => {
+  const requests = [];
+  const client = bridgeClient.createClient({
+    getPort: () => 5123,
+    getToken: () => 'token',
+    sleep: async () => {},
+    retries: 2,
+    fetch: async (url, init) => {
+      requests.push({ url, body: init.body });
+      if (requests.length === 1) return { ok: false, status: 503, text: async () => '{"error":"busy"}' };
+      return { ok: true, status: 200, text: async () => '{"ok":true}' };
+    },
+  });
+  const body = { commandId: 'command-once', mode: 'send_followup', text: 'polish' };
+  assert.deepEqual(await client.post('/jobs/ticket/next', body), { ok: true });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].body, requests[1].body);
 });
 
 test('output-results parsing reports a truncated file block', () => {
@@ -106,9 +141,14 @@ test('ticket store persists, transitions and filters tickets', () => {
     assert.equal(ticketStore.transition(created.id, 'draft', 'queued', 'sent'), true);
     assert.equal(ticketStore.transition(created.id, 'draft', 'failed', 'stale'), false);
     assert.equal(ticketStore.list({ state: 'queued' }).length, 1);
+    assert.equal(ticketStore.recordProcessedEvent(created.id, 'job-1:event-1'), true);
+    assert.equal(ticketStore.recordProcessedEvent(created.id, 'job-1:event-1'), false);
+    assert.deepEqual(ticketStore.get(created.id).processedEventIds, ['job-1:event-1']);
     assert.ok(created.timeline.some((event) => event.kind === 'task' && event.text === 'Implement a feature'));
     assert.ok(ticketStore.get(created.id).timeline.some((event) => event.kind === 'state' && event.to === 'queued'));
-    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8')).tickets[0].state, 'queued');
+    const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8')).tickets[0];
+    assert.equal(persisted.state, 'queued');
+    assert.deepEqual(persisted.processedEventIds, ['job-1:event-1']);
     assert.equal(ticketStore.remove(created.id), true);
     assert.equal(ticketStore.get(created.id), null);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8')).tickets.length, 0);
