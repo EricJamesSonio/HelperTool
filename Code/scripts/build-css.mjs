@@ -51,6 +51,7 @@ const files = [
   'styles/video-tool.css',
   'styles/gmail-tool.css',
   'styles/automation-sketch.css',
+  'styles/automation-tool.css',
   'styles/github-explorer.css',
   'styles/codeswamp-ui.css',
   'styles/codebase-map.css',
