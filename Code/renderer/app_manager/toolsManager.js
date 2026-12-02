@@ -132,6 +132,7 @@ let _apiCleanup   = null;
 
 let _feats    = {};
 let _registry = new PanelRegistry();
+let _automationTicketEventsBound = false;
 let _toolsReady = false;
 let _pendingRepoPath = null;
 
@@ -509,6 +510,14 @@ const RUN = {
     if (!_automationTool) _initializeAutomationTool();
   },
 
+  automationTickets: async () => {
+    const mod = await import('../automationTool/index.js');
+    if (mod.isOpen()) { mod.close(); return; }
+    _registry.closeAll();
+    await mod.open();
+    _registry.register('automationTickets', mod.getPanel());
+  },
+
   github: () => {
     if (_githubPanel?.classList.contains('open')) { _githubPanel.classList.remove('open'); return; }
     _registry.closeAll();
@@ -741,6 +750,7 @@ const TOOLS = [
   { id: 'video',            key: 'video',            flag: 'videoTool',          icon: '\uD83C\uDFAC',     name: 'Video Compressor',     desc: 'Compress video files with FFmpeg',                          shortcut: 'videoTool' },
   { id: 'gmail',            key: 'gmail',            flag: 'gmailTool',          icon: ICONS.api,          name: 'Gmail Inbox',          desc: 'Check unread emails',                                       shortcut: 'gmailTool' },
   { id: 'automation',       key: 'automation',       flag: 'automationSketch',   icon: ICONS.flow,         name: 'Automation Sketch',    desc: 'Visual flow builder',                                       shortcut: 'automationSketch' },
+  { id: 'automationTickets', key: 'automationTickets', flag: 'researcherTool', icon: ICONS.flowTool, name: 'Automation', desc: 'Run researcher-backed repository tickets', shortcut: null },
   { id: 'github',           key: 'github',           flag: 'githubExplorer',     icon: ICONS.github,       name: 'GitHub Explorer',      desc: 'Browse any public repo file tree',                          shortcut: 'githubExplorer' },
   { id: 'loc',              key: 'loc',              flag: 'locDetector',        icon: ICONS.loc,          name: 'LOC Detector',         desc: 'Find bloated files by line count',                          shortcut: 'locDetector' },
   { id: 'settings',         key: 'settings',         flag: null,                 icon: ICONS.settings,     name: 'Settings',             desc: 'Appearance & features',                                     shortcut: 'settings' },
@@ -894,6 +904,19 @@ window.addEventListener('beforeunload', () => {
 export async function initTools(feats, settingsManager) {
   _feats           = feats || {};
   _settingsManager = settingsManager;
+  if (!_automationTicketEventsBound && window.electronAPI.automationTickets) {
+    _automationTicketEventsBound = true;
+    window.electronAPI.automationTickets.onOpenFlowTool(({ repoPath }) => {
+      if (repoPath) state.selectedRepoPath = repoPath;
+      RUN.flow();
+    });
+    window.electronAPI.automationTickets.onFocusTicket((ticketId) => {
+      _registry.closeAll();
+      import('../automationTool/index.js').then((mod) => mod.open(ticketId))
+        .then(() => _registry.register('automationTickets', document.getElementById('automationToolPanel')))
+        .catch((err) => console.error('[Automation] Could not focus ticket:', err));
+    });
+  }
 
   fileSeederTool.init();
   if (on('globalSeeder')) {

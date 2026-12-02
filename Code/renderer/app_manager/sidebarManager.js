@@ -14,6 +14,7 @@ const TOOL_FEATURE = {
   video: 'videoTool',
   gmail: 'gmailTool',
   automation: 'automationSketch',
+  automationTickets: 'researcherTool',
   github: 'githubExplorer',
   loc: 'locDetector',
   secret: 'secretHolder',
