@@ -1250,3 +1250,6 @@ TOOLS.push({
   desc: 'Inspect PDFs: pages, text, images & scan detection',
   shortcut: null,
 });
+document.addEventListener('automation:toggle', () => {
+  _run('automationTickets');
+});
