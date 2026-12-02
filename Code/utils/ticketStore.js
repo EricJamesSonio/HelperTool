@@ -51,6 +51,8 @@ function init(app) {
     const now = Date.now();
     const loaded = data.tickets.filter((ticket) => ticket && typeof ticket.id === 'string');
     for (const ticket of loaded) {
+      if (!Array.isArray(ticket.events)) ticket.events = [];
+      if (!Array.isArray(ticket.log)) ticket.log = [];
       if (!Array.isArray(ticket.timeline)) ticket.timeline = [];
     }
     const active = loaded.filter((ticket) => !TERMINAL_STATES.has(ticket.state));
