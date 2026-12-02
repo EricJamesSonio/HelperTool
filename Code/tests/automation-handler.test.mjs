@@ -51,7 +51,10 @@ function harness(ticketPatch = {}, overrides = {}) {
   };
   const handler = createAutomationHandler(Object.assign({
     ticketStore: store,
-    bridgeClient: { post: async (_route, body) => { calls.push(body); return { ok: true }; } },
+    bridgeClient: {
+      get: async () => ({ state: 'awaiting_next', awaitingHumanReview: true }),
+      post: async (_route, body) => { calls.push(body); return { ok: true }; },
+    },
     docignoreUtils: { getIgnoreRules: async () => [], isIgnored: () => false },
     fileOps: { getFolderTree: async () => [] },
     fileSeeder: {
@@ -309,6 +312,7 @@ test('concurrent human-review follow-up submissions send only one command', asyn
   let releasePost;
   const { handler, ticket, calls } = harness({ state: 'awaiting_human_review' }, {
     bridgeClient: {
+      get: async () => ({ state: 'awaiting_next', awaitingHumanReview: true }),
       post: async (_route, body) => {
         calls.push(body);
         return new Promise((resolve) => {
@@ -324,6 +328,24 @@ test('concurrent human-review follow-up submissions send only one command', asyn
   assert.equal(calls.length, 1);
   releasePost({ ok: true });
   assert.equal((await sending).ok, true);
+});
+
+test('follow-up failure is recorded on the ticket with a useful Researcher state', async () => {
+  const { handler, ticket, calls } = harness({ state: 'awaiting_human_review' }, {
+    bridgeClient: {
+      get: async () => ({ state: 'done', awaitingHumanReview: false }),
+      post: async (_route, body) => {
+        calls.push(body);
+        return { ok: true };
+      },
+    },
+  });
+  const result = await handler.sendFollowup(ticket.id, 'Continue this task.');
+  assert.equal(result.ok, false);
+  assert.match(result.error, /has not held this conversation.*Researcher state: done/);
+  assert.equal(ticket.state, 'awaiting_human_review');
+  assert.equal(ticket.error, result.error);
+  assert.equal(calls.length, 0);
 });
 
 test('duplicate delivery of a Researcher reply is processed only once', async () => {

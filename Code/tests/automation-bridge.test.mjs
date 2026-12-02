@@ -68,6 +68,42 @@ test('bridge retries transient failures with the same idempotency payload', asyn
   assert.equal(requests[0].body, requests[1].body);
 });
 
+test('bridge does not retry permanent client errors', async () => {
+  let requests = 0;
+  const client = bridgeClient.createClient({
+    getPort: () => 5123,
+    getToken: () => 'token',
+    sleep: async () => {},
+    fetch: async () => {
+      requests += 1;
+      return { ok: false, status: 409, text: async () => '{"ok":false,"reason":"not_waiting"}' };
+    },
+  });
+  await assert.rejects(() => client.post('/jobs/ticket/next', { mode: 'send_followup' }), (err) => {
+    assert.equal(err.status, 409);
+    assert.equal(err.body.reason, 'not_waiting');
+    return true;
+  });
+  assert.equal(requests, 1);
+
+  let applicationRequests = 0;
+  const legacyServer = bridgeClient.createClient({
+    getPort: () => 5123,
+    getToken: () => 'token',
+    sleep: async () => {},
+    fetch: async () => {
+      applicationRequests += 1;
+      return {
+        ok: false,
+        status: 500,
+        text: async () => '{"error":"{\\"ok\\":false,\\"reason\\":\\"job_closed\\"}"}',
+      };
+    },
+  });
+  await assert.rejects(() => legacyServer.post('/jobs/ticket/next', { mode: 'send_followup' }));
+  assert.equal(applicationRequests, 1);
+});
+
 test('output-results parsing reports a truncated file block', () => {
   const output = processAutomationText('', '^|output-results|^\n```text\nsrc/theme.css\n<<<START\n:root {');
   assert.equal(output.kind, 'file_changes');
