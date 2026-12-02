@@ -3,8 +3,11 @@ export const state = {
   reviewCount: 0,
   repos: [],
   accounts: [],
-  expanded: new Set(),
   deleted: new Set(),
   busy: false,
-  showTickets: false,
+  view: 'new',
+  selectedId: '',
+  selectedStep: null,
+  filter: 'all',
+  query: '',
 };

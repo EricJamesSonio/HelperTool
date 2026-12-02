@@ -1,10 +1,36 @@
 import { state } from './state.js';
 import { automationTemplate } from './template.js';
 import { state as appState } from '../app_manager/appState.js';
+import {
+  STEPS,
+  computeSteps,
+  statusText,
+  ticketTimeline,
+  entriesForStep,
+  categoryOf,
+  stateLabel,
+  fmtDuration,
+  timeAgo,
+} from './flow.js';
+
+const FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'active', label: 'In progress' },
+  { key: 'review', label: 'Needs review' },
+  { key: 'done', label: 'Completed' },
+  { key: 'failed', label: 'Failed' },
+];
+
+const ICON_PATHS = {
+  check: '<path d="M3 8.5l3 3 7-7"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  user: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/>',
+  back: '<path d="M10 3L5 8l5 5"/>',
+};
 
 let root = null;
-let focusedTicketId = '';
-let selectedTicketId = '';
+let firstLoad = false;
+let ticketListenerBound = false;
 let removeDialogResolver = null;
 let removeDialogKeyHandler = null;
 
@@ -15,15 +41,30 @@ function node(tag, className, text) {
   return el;
 }
 
+function icon(name) {
+  const el = node('span', 'atk-icon');
+  el.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" '
+    + 'stroke-linecap="round" stroke-linejoin="round">' + ICON_PATHS[name] + '</svg>';
+  return el;
+}
+
 function api() {
   return window.electronAPI.automationTickets;
 }
 
 function notice(text, error = false) {
-  const el = root && root.querySelector('.automation-tool-notice');
+  const el = root && root.querySelector('.atk-notice');
   if (!el) return;
   el.textContent = text || '';
   el.dataset.error = String(error);
+}
+
+function safeKey(value) {
+  return String(value || '').replace(/[^a-z0-9_-]/gi, '');
+}
+
+function selectedTicket() {
+  return state.tickets.find((ticket) => ticket.id === state.selectedId);
 }
 
 function renderSelects() {
@@ -69,223 +110,373 @@ function renderSelects() {
   if (available) account.value = available.tabId;
 }
 
-function renderTickets() {
-  const list = root.querySelector('.automation-tool-ticket-groups');
-  list.replaceChildren();
-  const detail = root.querySelector('[data-ticket-detail]');
-  const ticketsPanel = root.querySelector('.automation-tool-tickets');
-  const toggleButton = root.querySelector('[data-action="toggle-tickets"]');
-  ticketsPanel.hidden = !state.showTickets;
-  toggleButton.setAttribute('aria-expanded', String(state.showTickets));
-  toggleButton.textContent = state.showTickets
-    ? 'Hide tickets'
-    : 'View tickets' + (state.tickets.length ? ' (' + state.tickets.length + ')' : '');
+function renderChrome() {
+  const count = root.querySelector('[data-count]');
+  count.hidden = !state.tickets.length;
+  count.textContent = String(state.tickets.length);
+  const review = root.querySelector('[data-review]');
+  review.hidden = !state.reviewCount;
+  review.textContent = state.reviewCount + ' to review';
   const heading = root.closest('.automation-tool-panel')?.querySelector('.automation-tool-panel-title');
   if (heading) heading.textContent = state.reviewCount ? 'Automation · ' + state.reviewCount + ' review needed' : 'Automation';
-
-  if (selectedTicketId) {
-    list.hidden = true;
-    detail.hidden = false;
-    renderTicketDetail(state.tickets.find((ticket) => ticket.id === selectedTicketId));
-    return;
-  }
-  list.hidden = false;
-  detail.hidden = true;
-
-  if (!state.tickets.length) {
-    list.appendChild(node('p', 'automation-tool-empty', 'No automation tickets yet.'));
-    return;
-  }
-  const groups = [
-    {
-      title: 'In progress',
-      states: new Set(['draft', 'queued', 'waking', 'ready', 'prompting', 'llm_working',
-        'reading_files', 'sending_files', 'sending_tree', 'applying']),
-      empty: 'No active tickets.',
-    },
-    {
-      title: 'Ready for human review',
-      className: 'automation-tool-ticket-group-review',
-      states: new Set(['awaiting_human_review']),
-      empty: 'Nothing is waiting for review.',
-    },
-    {
-      title: 'Completed',
-      states: new Set(['done']),
-      empty: 'No tickets have been marked reviewed.',
-    },
-    {
-      title: 'Failed or cancelled',
-      states: new Set(['failed', 'cancelled']),
-      empty: 'No tickets need attention.',
-    },
-  ];
-  for (const group of groups) {
-    const tickets = state.tickets
-      .filter((ticket) => group.states.has(ticket.state))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-    const section = node('section', 'automation-tool-ticket-group ' + (group.className || ''));
-    const title = node('h3', 'automation-tool-ticket-group-title', group.title);
-    title.appendChild(node('span', 'automation-tool-ticket-count', String(tickets.length)));
-    section.appendChild(title);
-    if (!tickets.length) {
-      section.appendChild(node('p', 'automation-tool-empty', group.empty));
-    } else {
-      for (const ticket of tickets) section.appendChild(renderTicket(ticket));
-    }
-    list.appendChild(section);
-  }
-  if (focusedTicketId) {
-    const focused = list.querySelector('[data-ticket-id="' + CSS.escape(focusedTicketId) + '"]');
-    focused?.scrollIntoView({ block: 'nearest' });
-    focusedTicketId = '';
-  }
 }
 
-function renderTicket(ticket) {
-  const card = node('article', 'automation-tool-ticket');
-  card.dataset.state = String(ticket.state || 'unknown').replace(/[^a-z0-9_-]/gi, '');
-  card.dataset.ticketId = ticket.id;
-  const header = node('button', 'automation-tool-ticket-header');
-  header.type = 'button';
-  const title = node('span', 'automation-tool-ticket-title', ticket.title || ticket.repoName);
-  const badge = node('span', 'automation-tool-state', ticket.state.replace(/_/g, ' '));
-  header.append(title, badge);
-  header.addEventListener('click', () => {
-    if (state.expanded.has(ticket.id)) state.expanded.delete(ticket.id);
-    else state.expanded.add(ticket.id);
-    renderTickets();
-  });
-  card.appendChild(header);
-  const meta = node('p', 'automation-tool-ticket-meta',
-    [ticket.repoName, ticket.accountId, 'round ' + ticket.round, duration(ticket)].filter(Boolean).join(' · '));
-  card.appendChild(meta);
-  if (ticket.error) card.appendChild(node('p', 'automation-tool-error', ticket.error));
-  if (state.expanded.has(ticket.id) || ticket.id === focusedTicketId) {
-    const log = node('div', 'automation-tool-log');
-    for (const entry of (ticket.log || []).slice(-40)) {
-      log.appendChild(node('p', 'automation-tool-log-line', (entry.level ? entry.level + ': ' : '') + entry.msg));
-    }
-    card.appendChild(log);
+function renderAll() {
+  if (!root) return;
+  renderChrome();
+  if (state.view === 'tickets') renderList();
+  else if (state.view === 'detail') renderDetail();
+}
+
+function setView(view) {
+  if (!root) return;
+  state.view = view;
+  for (const pane of root.querySelectorAll('[data-pane]')) pane.hidden = pane.dataset.pane !== view;
+  for (const tab of root.querySelectorAll('[data-view]')) {
+    const on = tab.dataset.view === view || (view === 'detail' && tab.dataset.view === 'tickets');
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', String(on));
   }
-  const actions = node('div', 'automation-tool-ticket-actions');
-  if (!['done', 'failed', 'cancelled'].includes(ticket.state)) {
-    actionButton(actions, 'Cancel', async () => runAction(() => api().cancel(ticket.id)));
+  renderAll();
+}
+
+function openDetail(ticketId) {
+  state.selectedId = ticketId;
+  state.selectedStep = null;
+  setView('detail');
+}
+
+function actionButton(parent, label, action, variant) {
+  const button = node('button', 'atk-btn' + (variant ? ' atk-btn--' + variant : ''), label);
+  button.type = 'button';
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    action().catch((err) => notice(err.message, true));
+  });
+  parent.appendChild(button);
+  return button;
+}
+
+function pill(ticket) {
+  const el = node('span', 'atk-pill', stateLabel(ticket.state));
+  el.dataset.category = categoryOf(ticket.state);
+  return el;
+}
+
+function ticketActions(ticket, parent, withOpen) {
+  if (withOpen) {
+    actionButton(parent, 'Open', async () => openDetail(ticket.id), 'primary');
   }
   if (ticket.state === 'awaiting_human_review') {
-    actionButton(actions, 'Mark reviewed', async () => runAction(() => api().markReviewed(ticket.id)));
-    actionButton(actions, 'Revert', async () => revertTicket(ticket));
+    actionButton(parent, 'Mark reviewed', async () => runAction(() => api().markReviewed(ticket.id)), 'success');
+    actionButton(parent, 'Revert', async () => revertTicket(ticket), 'warn');
   }
-  actionButton(actions, 'Remove ticket', async () => deleteTicket(ticket));
-  actionButton(actions, 'View', async () => {
-    selectedTicketId = ticket.id;
-    state.showTickets = true;
-    renderTickets();
-  });
-  actionButton(actions, 'Open flow tool', async () => {
-    const result = await api().openFlowTool(ticket.repoPath);
-    if (!result || !result.ok) notice((result && result.error) || 'Could not open Flow Tool', true);
-  });
-  card.appendChild(actions);
-  return card;
+  if (!['done', 'failed', 'cancelled'].includes(ticket.state)) {
+    actionButton(parent, 'Cancel', async () => runAction(() => api().cancel(ticket.id)), 'warn');
+  }
+  if (!withOpen) {
+    actionButton(parent, 'Open flow tool', async () => {
+      const result = await api().openFlowTool(ticket.repoPath);
+      if (!result || !result.ok) notice((result && result.error) || 'Could not open Flow Tool', true);
+    });
+  }
+  actionButton(parent, 'Remove', async () => deleteTicket(ticket), 'danger');
 }
 
-function renderTicketDetail(ticket) {
-  const detail = root.querySelector('[data-ticket-detail]');
-  detail.replaceChildren();
-  const toolbar = node('div', 'automation-tool-ticket-detail-toolbar');
-  const back = node('button', '', 'Back to tickets');
-  back.type = 'button';
-  back.addEventListener('click', () => {
-    selectedTicketId = '';
-    renderTickets();
+function visibleTickets() {
+  const query = state.query.trim().toLowerCase();
+  return state.tickets.filter((ticket) => {
+    if (state.filter !== 'all' && categoryOf(ticket.state) !== state.filter) return false;
+    if (!query) return true;
+    return [ticket.title, ticket.repoName, ticket.id, ticket.prompt]
+      .some((value) => String(value || '').toLowerCase().includes(query));
   });
-  toolbar.appendChild(back);
-  detail.appendChild(toolbar);
+}
+
+function renderList() {
+  const chips = root.querySelector('[data-chips]');
+  const list = root.querySelector('[data-list]');
+  chips.replaceChildren();
+  for (const filter of FILTERS) {
+    const count = filter.key === 'all'
+      ? state.tickets.length
+      : state.tickets.filter((ticket) => categoryOf(ticket.state) === filter.key).length;
+    const chip = node('button', 'atk-chip');
+    chip.type = 'button';
+    chip.dataset.category = filter.key;
+    chip.setAttribute('aria-pressed', String(state.filter === filter.key));
+    chip.append(node('span', '', filter.label), node('span', 'atk-chip-count', String(count)));
+    chip.addEventListener('click', () => {
+      state.filter = filter.key;
+      renderList();
+    });
+    chips.appendChild(chip);
+  }
+  list.replaceChildren();
+  const items = visibleTickets().sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!items.length) {
+    const empty = node('div', 'atk-empty');
+    empty.appendChild(node('strong', '', state.tickets.length ? 'No tickets match this filter.' : 'No automation tickets yet.'));
+    empty.appendChild(node('span', '', state.tickets.length
+      ? 'Try another status or clear the search.'
+      : 'Create a ticket and it will appear here.'));
+    list.appendChild(empty);
+    return;
+  }
+  for (const ticket of items) list.appendChild(renderRow(ticket));
+}
+
+function renderRow(ticket) {
+  const { steps, current } = computeSteps(ticket);
+  const row = node('article', 'atk-row');
+  row.dataset.category = categoryOf(ticket.state);
+  row.dataset.ticketId = ticket.id;
+
+  const main = node('button', 'atk-row-main');
+  main.type = 'button';
+  const top = node('div', 'atk-row-top');
+  top.append(node('span', 'atk-row-title', ticket.title || ticket.repoName), pill(ticket));
+  const mini = node('div', 'atk-mini');
+  for (const step of steps) {
+    const seg = node('span', 'atk-mini-seg');
+    seg.dataset.status = step.status;
+    seg.title = step.def.label + ' - ' + statusText(step);
+    mini.appendChild(seg);
+  }
+  const meta = node('div', 'atk-row-meta');
+  const parts = [
+    ticket.repoName,
+    'Step ' + (current + 1) + ' of ' + STEPS.length + ' · ' + STEPS[current].label,
+    'round ' + ticket.round,
+    timeAgo(ticket.updatedAt),
+  ].filter(Boolean);
+  meta.textContent = parts.join('  ·  ');
+  main.append(top, mini, meta);
+  if (ticket.state === 'awaiting_human_review') {
+    const flag = node('div', 'atk-flag');
+    flag.append(icon('user'), node('span', '', 'Waiting for your review'));
+    main.appendChild(flag);
+  }
+  if (ticket.error) main.appendChild(node('p', 'atk-error-line', ticket.error));
+  main.addEventListener('click', () => openDetail(ticket.id));
+  row.appendChild(main);
+
+  const actions = node('div', 'atk-row-actions');
+  if (ticket.state === 'awaiting_human_review') {
+    actionButton(actions, 'Mark reviewed', async () => runAction(() => api().markReviewed(ticket.id)), 'success');
+  }
+  if (!['done', 'failed', 'cancelled'].includes(ticket.state)) {
+    actionButton(actions, 'Cancel', async () => runAction(() => api().cancel(ticket.id)), 'warn');
+  }
+  actionButton(actions, 'Remove', async () => deleteTicket(ticket), 'danger');
+  row.appendChild(actions);
+  return row;
+}
+
+function renderFlow(ticket, steps, selectedIndex) {
+  const wrap = node('div', 'atk-flow');
+  const track = node('ol', 'atk-steps');
+  steps.forEach((step, i) => {
+    if (i > 0) {
+      const link = node('li', 'atk-link');
+      link.setAttribute('aria-hidden', 'true');
+      link.dataset.status = steps[i - 1].status === 'done' ? step.status : 'pending';
+      track.appendChild(link);
+    }
+    const item = node('li', 'atk-step-item');
+    item.dataset.index = String(i);
+    const card = node('button', 'atk-step');
+    card.type = 'button';
+    card.dataset.status = step.status;
+    if (step.def.human) card.dataset.human = 'true';
+    card.setAttribute('aria-pressed', String(i === selectedIndex));
+
+    const head = node('div', 'atk-step-head');
+    const badge = node('span', 'atk-badge');
+    if (step.status === 'done') badge.appendChild(icon('check'));
+    else if (step.status === 'failed' || step.status === 'cancelled') badge.appendChild(icon('x'));
+    else badge.textContent = String(i + 1);
+    head.appendChild(badge);
+    if (step.def.human) {
+      const tag = node('span', 'atk-human-tag');
+      tag.append(icon('user'), node('span', '', 'You'));
+      head.appendChild(tag);
+    }
+    card.appendChild(head);
+    card.appendChild(node('span', 'atk-step-no', 'Step ' + (i + 1) + ' of ' + steps.length));
+    card.appendChild(node('strong', 'atk-step-label', step.def.label));
+    card.appendChild(node('span', 'atk-step-status', statusText(step)));
+    const foot = [];
+    if (step.duration > 0 || step.status === 'active') foot.push(fmtDuration(step.duration));
+    if (step.visits > 1) foot.push(step.visits + ' visits');
+    card.appendChild(node('span', 'atk-step-foot', foot.join(' · ') || ' '));
+    card.addEventListener('click', () => {
+      state.selectedStep = i;
+      renderDetail();
+    });
+    item.appendChild(card);
+    track.appendChild(item);
+  });
+  wrap.appendChild(track);
+  return wrap;
+}
+
+function renderEntry(entry) {
+  const item = node('article', 'atk-entry');
+  item.dataset.kind = safeKey(entry.kind || 'activity');
+  const head = node('div', 'atk-entry-head');
+  const title = entry.kind === 'state' && entry.from && entry.to
+    ? stateLabel(entry.from) + ' -> ' + stateLabel(entry.to)
+    : entry.title || entry.kind || 'Activity';
+  head.appendChild(node('strong', '', title));
+  const at = Number(entry.at);
+  if (Number.isFinite(at) && at > 0) {
+    const time = node('time', 'atk-entry-time', new Date(at).toLocaleString());
+    time.dateTime = new Date(at).toISOString();
+    head.appendChild(time);
+  }
+  item.appendChild(head);
+  if (entry.text) item.appendChild(node('pre', 'atk-entry-text', entry.text));
+  return item;
+}
+
+function renderStepPanel(ticket, step, entries) {
+  const panel = node('section', 'atk-card atk-step-panel');
+  panel.dataset.status = step.status;
+  const head = node('div', 'atk-step-panel-head');
+  const title = node('div', 'atk-step-panel-title');
+  title.appendChild(node('h3', '', 'Step ' + (step.index + 1) + ' · ' + step.def.label));
+  const chip = node('span', 'atk-status-chip', statusText(step));
+  chip.dataset.status = step.status;
+  title.appendChild(chip);
+  head.appendChild(title);
+  const facts = [];
+  if (step.enteredAt) facts.push('Started ' + new Date(step.enteredAt).toLocaleTimeString());
+  if (step.duration > 0) facts.push('Took ' + fmtDuration(step.duration));
+  if (step.visits > 1) facts.push(step.visits + ' visits across rounds');
+  if (facts.length) head.appendChild(node('span', 'atk-step-panel-facts', facts.join('  ·  ')));
+  panel.appendChild(head);
+  panel.appendChild(node('p', 'atk-step-desc', step.def.desc));
+  if (step.def.human && step.status === 'waiting') {
+    const callout = node('div', 'atk-callout atk-callout--warn');
+    callout.appendChild(node('strong', '', 'Human review needed'));
+    callout.appendChild(node('span', '', 'The changes are applied. Check them in the repository, then mark the ticket reviewed or revert it.'));
+    const buttons = node('div', 'atk-callout-actions');
+    actionButton(buttons, 'Mark reviewed', async () => runAction(() => api().markReviewed(ticket.id)), 'success');
+    actionButton(buttons, 'Revert', async () => revertTicket(ticket), 'warn');
+    callout.appendChild(buttons);
+    panel.appendChild(callout);
+  }
+  const log = node('div', 'atk-entries');
+  if (!entries.length) {
+    log.appendChild(node('p', 'atk-muted', step.visits || step.status === 'active'
+      ? 'No activity recorded for this step.'
+      : 'This step has not started yet.'));
+  }
+  for (const entry of entries) log.appendChild(renderEntry(entry));
+  panel.appendChild(log);
+  return panel;
+}
+
+function renderDetail() {
+  const pane = root.querySelector('[data-pane="detail"]');
+  const previousFlow = pane.querySelector('.atk-flow');
+  const previousScroll = previousFlow ? previousFlow.scrollLeft : null;
+  pane.replaceChildren();
+  const ticket = selectedTicket();
+
+  const bar = node('div', 'atk-detail-bar');
+  const back = node('button', 'atk-btn atk-btn--ghost');
+  back.type = 'button';
+  back.append(icon('back'), node('span', '', 'All tickets'));
+  back.addEventListener('click', () => {
+    state.selectedId = '';
+    setView('tickets');
+  });
+  bar.appendChild(back);
+  pane.appendChild(bar);
+
   if (!ticket) {
-    detail.appendChild(node('p', 'automation-tool-empty', 'This ticket is no longer available in the current filter.'));
+    const empty = node('div', 'atk-empty');
+    empty.appendChild(node('strong', '', 'This ticket is no longer available.'));
+    empty.appendChild(node('span', '', 'It may have been removed or filtered out.'));
+    pane.appendChild(empty);
     return;
   }
 
-  const heading = node('div', 'automation-tool-ticket-detail-heading');
-  heading.appendChild(node('h2', '', ticket.title || ticket.repoName || 'Automation ticket'));
-  heading.appendChild(node('span', 'automation-tool-state', String(ticket.state || 'unknown').replace(/_/g, ' ')));
-  detail.appendChild(heading);
-  detail.appendChild(node('p', 'automation-tool-ticket-meta',
-    [ticket.repoName, ticket.repoPath, ticket.accountId, 'round ' + ticket.round].filter(Boolean).join(' · ')));
-  if (ticket.error) detail.appendChild(node('p', 'automation-tool-error automation-tool-ticket-detail-error', ticket.error));
+  const { steps, current } = computeSteps(ticket);
+  const selectedIndex = state.selectedStep === null ? current : Math.min(state.selectedStep, steps.length - 1);
 
+  const header = node('div', 'atk-detail-head');
+  header.dataset.category = categoryOf(ticket.state);
+  const titleRow = node('div', 'atk-detail-title');
+  titleRow.append(node('h2', '', ticket.title || ticket.repoName || 'Automation ticket'), pill(ticket));
+  header.appendChild(titleRow);
+  const chips = node('div', 'atk-meta');
+  const metaItems = [
+    ticket.repoName,
+    ticket.accountId,
+    'round ' + ticket.round,
+    ticket.createdAt ? 'created ' + new Date(ticket.createdAt).toLocaleString() : '',
+    'total ' + fmtDuration((ticket.updatedAt || Date.now()) - (ticket.createdAt || Date.now())),
+  ].filter(Boolean);
+  for (const item of metaItems) chips.appendChild(node('span', 'atk-meta-chip', item));
+  header.appendChild(chips);
+  if (ticket.repoPath) header.appendChild(node('p', 'atk-path', ticket.repoPath));
+  const actions = node('div', 'atk-detail-actions');
+  ticketActions(ticket, actions, false);
+  header.appendChild(actions);
+  pane.appendChild(header);
+
+  if (ticket.error) {
+    const err = node('div', 'atk-callout atk-callout--danger');
+    err.appendChild(node('strong', '', 'Something went wrong'));
+    err.appendChild(node('span', '', ticket.error));
+    pane.appendChild(err);
+  }
   if (ticket.failedFiles && ticket.failedFiles.length) {
-    const failures = node('section', 'automation-tool-ticket-failures');
-    failures.appendChild(node('h3', '', 'Files not applied'));
-    for (const file of ticket.failedFiles) {
-      failures.appendChild(node('p', '', file.path + ' — ' + file.reason));
-    }
-    detail.appendChild(failures);
+    const failures = node('div', 'atk-callout atk-callout--danger');
+    failures.appendChild(node('strong', '', 'Files not applied'));
+    for (const file of ticket.failedFiles) failures.appendChild(node('code', '', file.path + ' - ' + file.reason));
+    pane.appendChild(failures);
   }
 
-  const timeline = node('div', 'automation-tool-timeline');
-  timeline.appendChild(node('h3', '', 'Activity timeline'));
-  const entries = ticketTimeline(ticket);
-  entries.sort((a, b) => (a.at || 0) - (b.at || 0));
-  if (!entries.length) timeline.appendChild(node('p', 'automation-tool-empty', 'No activity recorded.'));
-  for (const entry of entries) {
-    const item = node('article', 'automation-tool-timeline-item');
-    item.dataset.kind = String(entry.kind || 'activity').replace(/[^a-z0-9_-]/gi, '');
-    const header = node('div', 'automation-tool-timeline-header');
-    const title = entry.kind === 'state' && entry.from && entry.to
-      ? entry.from + ' -> ' + entry.to
-      : entry.title || entry.kind || 'Activity';
-    header.appendChild(node('strong', '', title));
-    const at = Number(entry.at);
-    if (Number.isFinite(at) && at > 0) {
-      const time = node('time', 'automation-tool-timeline-time', new Date(at).toLocaleString());
-      time.dateTime = new Date(at).toISOString();
-      header.appendChild(time);
-    }
-    item.appendChild(header);
-    if (entry.text) item.appendChild(node('pre', 'automation-tool-timeline-text', entry.text));
-    timeline.appendChild(item);
+  const flowCard = node('section', 'atk-card atk-flow-card');
+  const flowHead = node('div', 'atk-flow-head');
+  flowHead.appendChild(node('h3', '', 'Progress'));
+  flowHead.appendChild(node('span', 'atk-flow-summary',
+    'Step ' + (current + 1) + ' of ' + steps.length + ' · ' + STEPS[current].label));
+  const legend = node('div', 'atk-legend');
+  for (const [status, label] of [['done', 'Done'], ['active', 'Working'], ['waiting', 'Needs you'], ['failed', 'Failed'], ['pending', 'Pending']]) {
+    const entry = node('span', 'atk-legend-item');
+    const dot = node('i', 'atk-legend-dot');
+    dot.dataset.status = status;
+    entry.append(dot, document.createTextNode(label));
+    legend.appendChild(entry);
   }
-  detail.appendChild(timeline);
-}
+  flowHead.appendChild(legend);
+  flowCard.appendChild(flowHead);
+  const flow = renderFlow(ticket, steps, selectedIndex);
+  flowCard.appendChild(flow);
+  pane.appendChild(flowCard);
 
-function ticketTimeline(ticket) {
-  const entries = Array.isArray(ticket.timeline) ? ticket.timeline.slice() : [];
-  if (ticket.prompt && !entries.some((entry) => entry.kind === 'task')) entries.push({
-    at: ticket.createdAt,
-    kind: 'task',
-    title: 'Task submitted',
-    text: ticket.prompt,
-  });
-  const stateKeys = new Set(entries
-    .filter((entry) => entry.kind === 'state')
-    .map((entry) => [entry.at, entry.from, entry.to].join('|')));
-  for (const event of ticket.events || []) {
-    const key = [event.at, event.from, event.to].join('|');
-    if (stateKeys.has(key)) continue;
-    stateKeys.add(key);
-    entries.push({
-      at: event.at,
-      kind: 'state',
-      title: event.to,
-      text: event.note,
-      from: event.from,
-      to: event.to,
-    });
+  const allEntries = ticketTimeline(ticket);
+  const step = steps[selectedIndex];
+  pane.appendChild(renderStepPanel(ticket, step, entriesForStep(allEntries, step)));
+
+  if (ticket.prompt) {
+    const task = node('details', 'atk-card atk-task');
+    task.appendChild(node('summary', '', 'Task prompt'));
+    task.appendChild(node('pre', 'atk-entry-text', ticket.prompt));
+    pane.appendChild(task);
   }
-  const logKeys = new Set(entries
-    .filter((entry) => entry.kind === 'log')
-    .map((entry) => [entry.at, entry.title, entry.text].join('|')));
-  const stateLogKeys = new Set((ticket.events || []).map((event) => [event.at, event.note].join('|')));
-  for (const entry of ticket.log || []) {
-    const title = entry.level || 'info';
-    const text = entry.msg;
-    if (stateLogKeys.has([entry.at, text].join('|')) || logKeys.has([entry.at, title, text].join('|'))) continue;
-    logKeys.add([entry.at, title, text].join('|'));
-    entries.push({ at: entry.at, kind: 'log', title, text });
+
+  if (previousScroll !== null) {
+    flow.scrollLeft = previousScroll;
+  } else {
+    const target = flow.querySelector('.atk-step-item[data-index="' + selectedIndex + '"]');
+    if (target) flow.scrollLeft = Math.max(0, target.offsetLeft - flow.clientWidth / 2 + target.offsetWidth / 2);
   }
-  return entries;
 }
 
 async function deleteTicket(ticket) {
@@ -297,8 +488,12 @@ async function deleteTicket(ticket) {
     const result = await api().delete(ticket.id);
     if (!result || !result.ok) throw new Error((result && result.error) || 'Ticket deletion failed');
     state.tickets = state.tickets.filter((item) => item.id !== ticket.id);
-    state.expanded.delete(ticket.id);
-    renderTickets();
+    if (state.selectedId === ticket.id) {
+      state.selectedId = '';
+      setView('tickets');
+    } else {
+      renderAll();
+    }
     await refresh();
   } catch (err) {
     state.deleted.delete(ticket.id);
@@ -354,21 +549,6 @@ function finishRemoveDialog(confirmed) {
   if (resolve) resolve(confirmed);
 }
 
-function actionButton(parent, label, action) {
-  const button = node('button', '', label);
-  button.type = 'button';
-  button.addEventListener('click', (event) => {
-    event.stopPropagation();
-    action().catch((err) => notice(err.message, true));
-  });
-  parent.appendChild(button);
-}
-
-function duration(ticket) {
-  const ms = Math.max(0, (ticket.updatedAt || Date.now()) - (ticket.createdAt || Date.now()));
-  return Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
-}
-
 async function runAction(action) {
   const result = await action();
   if (!result || !result.ok) throw new Error((result && result.error) || 'Ticket action failed');
@@ -407,41 +587,74 @@ export async function refresh() {
     state.repos = repos.repos || [];
     state.accounts = accounts.accounts || [];
     renderSelects();
-    renderTickets();
+    if (firstLoad) {
+      firstLoad = false;
+      if (state.view === 'new' && state.tickets.length) setView('tickets');
+      else renderAll();
+    } else {
+      renderAll();
+    }
     notice(accounts.ok ? '' : 'Researcher unavailable: ' + accounts.error, !accounts.ok);
   } finally {
     state.busy = false;
   }
 }
 
+function bindTicketEvents() {
+  if (ticketListenerBound) return;
+  ticketListenerBound = true;
+  api().onTicket((ticket) => {
+    if (!root || state.deleted.has(ticket.id)) return;
+    const repoFilter = root.querySelector('[name="filterRepo"]').value;
+    const matches = !repoFilter || ticket.repoPath === repoFilter;
+    const index = state.tickets.findIndex((item) => item.id === ticket.id);
+    if (!matches && index >= 0) state.tickets.splice(index, 1);
+    else if (matches && index < 0) state.tickets.unshift(ticket);
+    else if (matches) state.tickets[index] = ticket;
+    renderAll();
+    api().list({ state: 'awaiting_human_review' }).then((result) => {
+      if (!result || !result.ok || !root) return;
+      state.reviewCount = (result.tickets || []).filter((item) => !item.reviewAcked).length;
+      renderAll();
+    }).catch((err) => notice(err.message, true));
+  });
+}
+
 export function render(container, focusTicketId) {
   root = container;
   root.innerHTML = automationTemplate();
+  firstLoad = !focusTicketId;
+  state.selectedId = focusTicketId || '';
+  state.selectedStep = null;
+  state.filter = 'all';
+  state.query = '';
+
   root.querySelector('[data-action="cancel-remove"]').addEventListener('click', () => finishRemoveDialog(false));
   root.querySelector('[data-action="confirm-remove"]').addEventListener('click', () => finishRemoveDialog(true));
   root.querySelector('[data-remove-dialog]').addEventListener('click', (event) => {
     if (event.target === event.currentTarget) finishRemoveDialog(false);
   });
-  focusedTicketId = focusTicketId || '';
-  if (focusedTicketId) state.expanded.add(focusedTicketId);
-  state.showTickets = !!focusedTicketId;
-  root.querySelector('[data-action="toggle-tickets"]').addEventListener('click', () => {
-    state.showTickets = !state.showTickets;
-    renderTickets();
-  });
-  root.querySelector('[data-action="new-ticket"]').addEventListener('click', () => {
-    selectedTicketId = '';
-    state.showTickets = false;
-    root.querySelector('[name="prompt"]').focus();
-    renderTickets();
-  });
+  for (const tab of root.querySelectorAll('[data-view]')) {
+    tab.addEventListener('click', () => setView(tab.dataset.view));
+  }
+  for (const go of root.querySelectorAll('[data-view-go]')) {
+    go.addEventListener('click', () => {
+      state.selectedId = '';
+      setView(go.dataset.viewGo);
+      if (go.dataset.viewGo === 'new') root.querySelector('[name="prompt"]').focus();
+    });
+  }
   root.querySelector('[data-action="refresh"]').addEventListener('click', () => {
     refresh().catch((err) => notice(err.message, true));
   });
   root.querySelector('[name="filterRepo"]').addEventListener('change', () => {
     refresh().catch((err) => notice(err.message, true));
   });
-  root.querySelector('.automation-tool-form').addEventListener('submit', async (event) => {
+  root.querySelector('[name="query"]').addEventListener('input', (event) => {
+    state.query = event.target.value;
+    renderList();
+  });
+  root.querySelector('.atk-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.currentTarget;
     const prompt = form.elements.prompt.value.trim();
@@ -463,13 +676,11 @@ export function render(container, focusTicketId) {
       if (!result || !result.ok) throw new Error((result && result.error) || 'Ticket could not be started');
       form.elements.prompt.value = '';
       notice('Ticket sent.');
-      state.showTickets = true;
       await refresh();
-      focusedTicketId = result.ticket && result.ticket.id;
-      renderTickets();
+      if (result.ticket && result.ticket.id) openDetail(result.ticket.id);
+      else setView('tickets');
     } catch (err) {
       notice(err.message, true);
-      state.showTickets = true;
       try {
         await refresh();
       } catch (refreshError) {
@@ -479,26 +690,12 @@ export function render(container, focusTicketId) {
       button.disabled = false;
     }
   });
-  api().onTicket((ticket) => {
-    if (state.deleted.has(ticket.id)) return;
-    const repoFilter = root.querySelector('[name="filterRepo"]').value;
-    const matches = !repoFilter || ticket.repoPath === repoFilter;
-    const index = state.tickets.findIndex((item) => item.id === ticket.id);
-    if (!matches && index >= 0) state.tickets.splice(index, 1);
-    else if (matches && index < 0) state.tickets.unshift(ticket);
-    else if (matches) state.tickets[index] = ticket;
-    renderTickets();
-    api().list({ state: 'awaiting_human_review' }).then((result) => {
-      if (!result || !result.ok) return;
-      state.reviewCount = (result.tickets || []).filter((item) => !item.reviewAcked).length;
-      renderTickets();
-    }).catch((err) => notice(err.message, true));
-  });
+  bindTicketEvents();
+  setView(focusTicketId ? 'detail' : 'new');
   return refresh();
 }
 
 export function setFocusedTicket(ticketId) {
-  focusedTicketId = ticketId || '';
-  if (focusedTicketId) state.expanded.add(focusedTicketId);
-  renderTickets();
+  if (!root || !ticketId) return;
+  openDetail(ticketId);
 }

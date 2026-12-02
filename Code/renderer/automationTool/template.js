@@ -1,40 +1,68 @@
 export function automationTemplate() {
   return `
-    <div class="automation-tool">
-      <form class="automation-tool-form">
-        <label>Prompt<textarea name="prompt" rows="4" required placeholder="Describe the repository change"></textarea></label>
-        <div class="automation-tool-selects">
-          <label>Repository<select name="repo" required></select></label>
-          <label>Researcher account<select name="account" required></select></label>
-        </div>
-        <div class="automation-tool-actions">
-          <button type="submit" class="automation-tool-primary">Send ticket</button>
-          <button type="button" data-action="toggle-tickets" aria-expanded="false" aria-controls="automation-ticket-groups">
-            View tickets
+    <div class="atk automation-tool">
+      <div class="atk-toolbar">
+        <div class="atk-tabs" role="tablist">
+          <button type="button" class="atk-tab" role="tab" data-view="new">New ticket</button>
+          <button type="button" class="atk-tab" role="tab" data-view="tickets">
+            Tickets
+            <span class="atk-count" data-count hidden></span>
+            <span class="atk-count atk-count--warn" data-review hidden></span>
           </button>
-          <button type="button" data-action="refresh">Refresh</button>
-          <span class="automation-tool-notice" role="status"></span>
         </div>
-      </form>
-      <section class="automation-tool-tickets" hidden>
-        <div class="automation-tool-tickets-heading">
-          <h2>Tickets</h2>
-          <button type="button" data-action="new-ticket">New ticket</button>
+        <div class="atk-toolbar-right">
+          <span class="atk-notice automation-tool-notice" role="status"></span>
+          <button type="button" class="atk-btn atk-btn--ghost" data-action="refresh">Refresh</button>
         </div>
-        <div class="automation-tool-filters">
-          <label>Repository<select name="filterRepo"><option value="">All repositories</option></select></label>
-        </div>
-        <div class="automation-tool-ticket-groups" id="automation-ticket-groups"></div>
-        <section class="automation-tool-ticket-detail" data-ticket-detail hidden></section>
+      </div>
+
+      <section class="atk-pane" data-pane="new">
+        <form class="atk-card atk-form automation-tool-form">
+          <div class="atk-card-head">
+            <h2>New automation ticket</h2>
+            <p>Describe the repository change. The selected AI account works on it step by step and you review the result.</p>
+          </div>
+          <label class="atk-field">
+            <span class="atk-label">Prompt</span>
+            <textarea name="prompt" rows="7" required placeholder="Describe the repository change"></textarea>
+          </label>
+          <div class="atk-grid">
+            <label class="atk-field">
+              <span class="atk-label">Repository</span>
+              <select name="repo" required></select>
+            </label>
+            <label class="atk-field">
+              <span class="atk-label">Researcher account</span>
+              <select name="account" required></select>
+            </label>
+          </div>
+          <div class="atk-form-actions">
+            <button type="submit" class="atk-btn atk-btn--primary">Send ticket</button>
+            <button type="button" class="atk-btn" data-view-go="tickets">View tickets</button>
+          </div>
+        </form>
       </section>
-      <div class="automation-tool-confirm" data-remove-dialog hidden>
-        <div class="automation-tool-confirm-card" role="dialog" aria-modal="true" aria-labelledby="automation-remove-title"
+
+      <section class="atk-pane" data-pane="tickets" hidden>
+        <div class="atk-filters">
+          <input type="search" name="query" class="atk-search" placeholder="Search tickets by title, repo or prompt" autocomplete="off">
+          <select name="filterRepo" class="atk-filter-repo"><option value="">All repositories</option></select>
+          <button type="button" class="atk-btn atk-btn--primary" data-view-go="new">New ticket</button>
+        </div>
+        <div class="atk-chips" data-chips></div>
+        <div class="atk-list" data-list></div>
+      </section>
+
+      <section class="atk-pane" data-pane="detail" hidden></section>
+
+      <div class="atk-confirm automation-tool-confirm" data-remove-dialog hidden>
+        <div class="atk-confirm-card" role="dialog" aria-modal="true" aria-labelledby="automation-remove-title"
           aria-describedby="automation-remove-description">
           <h2 id="automation-remove-title">Remove ticket?</h2>
           <p id="automation-remove-description"></p>
-          <div class="automation-tool-confirm-actions">
-            <button type="button" data-action="cancel-remove">Keep ticket</button>
-            <button type="button" class="automation-tool-danger" data-action="confirm-remove">Remove ticket</button>
+          <div class="atk-confirm-actions">
+            <button type="button" class="atk-btn" data-action="cancel-remove">Keep ticket</button>
+            <button type="button" class="atk-btn atk-btn--danger-solid" data-action="confirm-remove">Remove ticket</button>
           </div>
         </div>
       </div>
