@@ -47,6 +47,9 @@ function syncAuto() {
   if (!autoBtn) return;
   const panel = document.getElementById('automationToolPanel');
   autoBtn.classList.toggle('on', !!(panel && panel.classList.contains('open')));
+  import('../automationTool/badge.js')
+    .then((m) => m.applyBadges())
+    .catch(() => {});
 }
 
 async function toggleReq() {
