@@ -126,6 +126,12 @@
 .atk-callout--warn { border-color: var(--yellow); background: var(--yellow-dim); color: var(--text-primary); }
 .atk-callout--warn strong { color: var(--yellow); }
 .atk-callout-actions { display: flex; gap: 8px; margin-top: 6px; }
+.atk-followup-form { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+.atk-followup-input { flex: 1; min-height: 64px; resize: vertical; padding: 9px 10px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-base); color: var(--text-primary); font: 12.5px/1.5 var(--font-ui); }
+.atk-followup-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 700px) {
+  .atk-followup-form { align-items: stretch; flex-direction: column; }
+}
 
 .atk-flow-card { margin-bottom: 14px; }
 .atk-flow-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
