@@ -21,6 +21,10 @@ import { toggleItem, addKit, addItemToKit, removeKit,
          ensureDefaultKits }                                    from './buildKitManager.js';
 import { openModal, buildModal } from '../utils/uiModal.js';
 import { LOG_RETENTION_DAYS }    from './workspaceStore.js';
+import { BOARD_STATUSES, BOARD_LABELS, BOARD_COLORS, getBoardProjects,
+moveProjectOnBoard, setProjectBoardStatus,
+setProjectBoardNote }                                  from './projectManager.js';
+
 
 
 // ─── SVG Icons ───────────────────────────────────────────────────────────────
@@ -46,6 +50,10 @@ const ICON_REPO = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" st
 const ICON_CHECKLIST = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M7 10l2 2 4-4"/></svg>';
 const ICON_CHECK = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4 4 8-8"/></svg>';
 const ICON_DASH = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 10h10"/></svg>';
+const ICON_BOARD = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="4" height="14" rx="1"/><rect x="8" y="3" width="4" height="9" rx="1"/><rect x="13" y="3" width="4" height="11" rx="1"/></svg>';
+const ICON_UP = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16V4"/><path d="m5 9 5-5 5 5"/></svg>';
+const ICON_DOWN = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4v12"/><path d="m5 11 5 5 5-5"/></svg>';
+
 
 // ─── @-mention file picker helpers ────────────────────────────────────────────
 
@@ -138,6 +146,7 @@ function _renderNavbar() {
     <h1 class="workspace-title">${_getNavTitle()}</h1>
     <div class="workspace-navbar-right">
       ${_view === 'home' ? `
+        <button class="workspace-nav-chip" data-goto="board">${ICON_BOARD} Project Board</button>
         <button class="workspace-nav-chip" data-goto="projects">${ICON_PROJECTS} Projects</button>
         <button class="workspace-nav-chip" data-goto="workers">${ICON_WORKERS} Workers</button>
         <button class="workspace-nav-chip" data-goto="logs">${ICON_LOGS} Logs</button>
@@ -162,6 +171,7 @@ function _renderNavbar() {
 function _getNavTitle() {
   switch (_view) {
     case 'home':           return `${ICON_HOME} Workspace`;
+    case 'board':          return `${ICON_BOARD} Project Board`;
     case 'projects':       return `${ICON_PROJECTS} Projects`;
     case 'workers':        return `${ICON_WORKERS} Workers`;
     case 'logs':           return `${ICON_LOGS} Global Logs`;
@@ -178,12 +188,123 @@ function _renderBody() {
   body.innerHTML = '';
   switch (_view) {
     case 'home':            _renderHome(body);           break;
+    case 'board':           _renderProjectBoard(body);   break;
     case 'projects':        _renderProjectsList(body);   break;
     case 'workers':         _renderWorkersList(body);    break;
     case 'logs':            _renderGlobalLogs(body);     break;
     case 'project-details': _renderProjectDetails(body); break;
   }
 }
+function _renderProjectBoard(body) {
+  const bar = document.createElement('div');
+  bar.className = 'ui-toolbar';
+  bar.innerHTML = `
+    <span class="ui-toolbar-title">Project Board</span>
+    <span class="ui-count">${state.projects.length}</span>
+    <span class="ui-spacer"></span>
+    <span class="ui-hint">The top card in each column is the one to do first</span>
+  `;
+  body.appendChild(bar);
+
+  if (state.projects.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'ui-empty';
+    empty.textContent = 'No projects yet. Create one in Projects first.';
+    body.appendChild(empty);
+    return;
+  }
+
+  const board = document.createElement('div');
+  board.className = 'ws-kanban-board ws-pboard';
+
+  BOARD_STATUSES.forEach(status => {
+    const projects = getBoardProjects(status);
+    const col = document.createElement('div');
+    col.className = 'ws-kanban-col';
+    col.innerHTML = `
+      <div class="ws-kanban-col-header" style="border-top-color:${BOARD_COLORS[status]}">
+        <span class="ws-kanban-col-title">${BOARD_LABELS[status]}</span>
+        <span class="ws-kanban-col-count">${projects.length}</span>
+      </div>
+      <div class="ws-kanban-col-body"></div>
+    `;
+    const colBody = col.querySelector('.ws-kanban-col-body');
+    if (projects.length === 0) {
+      const hint = document.createElement('div');
+      hint.className = 'ws-pboard-empty';
+      hint.textContent = 'Nothing here';
+      colBody.appendChild(hint);
+    }
+    projects.forEach((p, i) => colBody.appendChild(_buildBoardCard(p, i, projects.length, status)));
+    board.appendChild(col);
+  });
+
+  body.appendChild(board);
+}
+
+function _buildBoardCard(project, index, count, status) {
+  const tickets  = getTicketsByProject(project.id);
+  const done     = tickets.filter(t => t.status === 'complete').length;
+  const open     = tickets.length - done;
+  const progress = tickets.length ? Math.round((done / tickets.length) * 100) : 0;
+
+  const card = document.createElement('div');
+  card.className = 'ws-pboard-card';
+  card.style.setProperty('--pb-color', BOARD_COLORS[status]);
+  card.innerHTML = `
+    <div class="ws-pboard-card-top">
+      <span class="ws-pboard-rank">#${index + 1}</span>
+      <span class="ws-pboard-title" title="Open project">${_esc(project.title)}</span>
+      <div class="ws-pboard-move">
+        <button class="ws-pboard-move-btn" data-dir="up" title="Move up" ${index === 0 ? 'disabled' : ''}>${ICON_UP}</button>
+        <button class="ws-pboard-move-btn" data-dir="down" title="Move down" ${index === count - 1 ? 'disabled' : ''}>${ICON_DOWN}</button>
+      </div>
+    </div>
+    ${project.description ? `<div class="ws-pboard-desc">${_esc(project.description)}</div>` : ''}
+    <div class="ws-pboard-meta">
+      <span class="ws-project-status-badge ws-status-${project.status}">${_esc(project.status)}</span>
+      <span>${ICON_TICKET} ${open} open / ${tickets.length}</span>
+    </div>
+    <div class="ws-progress-bar-wrap"><div class="ws-progress-bar" style="width:${progress}%"></div></div>
+    <input type="text" class="workspace-input ws-pboard-note" placeholder="Why / next step..." value="${_esc(project.boardNote || '')}" />
+    <div class="ws-pboard-footer">
+      <select class="ws-kanban-status-select">
+        ${BOARD_STATUSES.map(s => `<option value="${s}" ${s === status ? 'selected' : ''}>${BOARD_LABELS[s]}</option>`).join('')}
+      </select>
+      <button class="ws-pboard-open">${ICON_ARROW_RIGHT} Open</button>
+    </div>
+  `;
+
+  const openProject = () => {
+    _selectedProject = getProjectById(project.id);
+    _projectTab = 'overview';
+    _view = 'project-details';
+    render();
+  };
+
+  card.querySelector('.ws-pboard-title').addEventListener('click', openProject);
+  card.querySelector('.ws-pboard-open').addEventListener('click', openProject);
+
+  card.querySelectorAll('.ws-pboard-move-btn').forEach(btn =>
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      moveProjectOnBoard(project.id, btn.dataset.dir);
+      render();
+    })
+  );
+
+  card.querySelector('.ws-kanban-status-select').addEventListener('change', e => {
+    setProjectBoardStatus(project.id, e.target.value);
+    render();
+  });
+
+  card.querySelector('.ws-pboard-note').addEventListener('change', e => {
+    setProjectBoardNote(project.id, e.target.value);
+  });
+
+  return card;
+}
+
 
 // ─── HOME ─────────────────────────────────────────────────────────────────────
 

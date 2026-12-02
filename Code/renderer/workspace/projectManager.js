@@ -15,6 +15,24 @@ import { ensureDefaultKits } from './buildKitManager.js';
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const PROJECT_STATUSES = ['planning', 'pending', 'in-progress', 'maintenance', 'complete'];
+export const BOARD_STATUSES = ['focus', 'next', 'backlog', 'hold', 'done'];
+
+export const BOARD_LABELS = {
+  focus:   'Focus Now',
+  next:    'Up Next',
+  backlog: 'Backlog',
+  hold:    'On Hold',
+  done:    'Done',
+};
+
+export const BOARD_COLORS = {
+  focus:   '#f87171',
+  next:    '#fbbf24',
+  backlog: '#556080',
+  hold:    '#a78bfa',
+  done:    '#34d399',
+};
+
 
 // ─── Queries ──────────────────────────────────────────────────────────────────
 
@@ -177,5 +195,73 @@ function _addGlobalLog(type, message) {
 
 export function addGlobalLog(type, message) {
   _addGlobalLog(type, message);
+  markDirty();
+}
+function _boardKey(project) {
+  return BOARD_STATUSES.includes(project.boardStatus) ? project.boardStatus : 'backlog';
+}
+
+function _sortedBoardColumn(status) {
+  const rank = (p) => (Number.isFinite(p.boardOrder) ? p.boardOrder : 1e9);
+  return state.projects
+    .filter(p => _boardKey(p) === status)
+    .sort((a, b) => {
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
+      return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+    });
+}
+
+function _renumberBoardColumn(status) {
+  _sortedBoardColumn(status).forEach((p, i) => { p.boardOrder = i; });
+}
+
+export function getBoardProjects(status) {
+  return _sortedBoardColumn(status);
+}
+
+export function setProjectBoardStatus(id, status) {
+  if (!BOARD_STATUSES.includes(status)) throw new Error('Invalid board status');
+  const project = getProjectById(id);
+  if (!project) throw new Error('Project not found');
+
+  const previous = _boardKey(project);
+  if (previous === status) return;
+
+  project.boardStatus = status;
+  project.boardOrder = 1e9;
+  project.updatedAt = new Date().toISOString();
+  _renumberBoardColumn(previous);
+  _renumberBoardColumn(status);
+
+  const label = BOARD_LABELS[status];
+  _addProjectLog(project, 'board_changed', `Moved to **${label}** on the project board`);
+  _addGlobalLog('board_changed', `Project **${project.title}** moved to **${label}**`);
+  markDirty();
+}
+
+export function moveProjectOnBoard(id, direction) {
+  const project = getProjectById(id);
+  if (!project) throw new Error('Project not found');
+
+  const status = _boardKey(project);
+  _renumberBoardColumn(status);
+  const column = _sortedBoardColumn(status);
+  const idx = column.findIndex(p => p.id === id);
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (idx === -1 || swapIdx < 0 || swapIdx >= column.length) return;
+
+  const other = column[swapIdx];
+  const tmp = project.boardOrder;
+  project.boardOrder = other.boardOrder;
+  other.boardOrder = tmp;
+  markDirty();
+}
+
+export function setProjectBoardNote(id, note) {
+  const project = getProjectById(id);
+  if (!project) return;
+  project.boardNote = String(note || '');
+  project.updatedAt = new Date().toISOString();
   markDirty();
 }
