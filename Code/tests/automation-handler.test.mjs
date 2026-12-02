@@ -19,6 +19,7 @@ function harness(ticketPatch = {}, overrides = {}) {
     accountId: 'claude-1',
     state: 'llm_working',
     round: 1,
+    progressReplyCount: 0,
     sentFiles: [],
     appliedFiles: [],
     failedFiles: [],
@@ -118,6 +119,33 @@ test('Claude skill preamble with a provide-codebase marker is handled as a tree 
   });
   assert.equal(ticket.state, 'sending_tree');
   assert.equal(calls[0].mode, 'send_tree');
+});
+
+test('a short Claude progress update keeps the ticket working and resumes browser polling', async () => {
+  const { handler, ticket, calls } = harness();
+  await handler.handleEvent({
+    ticketId: ticket.id,
+    kind: 'reply',
+    text: 'Adding live timers and bot avatars to the ticket UI',
+    round: 4,
+  });
+  assert.equal(ticket.state, 'llm_working');
+  assert.equal(ticket.error, '');
+  assert.equal(ticket.progressReplyCount, 1);
+  assert.deepEqual(calls, [{ mode: 'continue_waiting' }]);
+  assert.ok(ticket.timeline.some((event) => event.title === 'Claude is still working'));
+});
+
+test('unrecognized non-progress replies still fail rather than waiting forever', async () => {
+  const { handler, ticket, calls } = harness();
+  await handler.handleEvent({
+    ticketId: ticket.id,
+    kind: 'reply',
+    text: 'This is an invalid response with no markers or file blocks.',
+  });
+  assert.equal(ticket.state, 'failed');
+  assert.equal(ticket.error, 'unrecognized_reply');
+  assert.deepEqual(calls, [{ mode: 'stop' }]);
 });
 
 test('code changes use history, request human review and stop the researcher job', async () => {
