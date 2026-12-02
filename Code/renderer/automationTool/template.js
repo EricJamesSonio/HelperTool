@@ -1,9 +1,29 @@
+export function newTicketFormTemplate() {
+  return `
+    <div class="atk atk-modal-form" style="padding:0;max-width:none;margin:0">
+      <p class="atk-muted">Describe the repository change. The selected AI account works on it step by step and you review the result.</p>
+      <label class="atk-field">
+        <span class="atk-label">Prompt</span>
+        <textarea name="prompt" rows="7" required placeholder="Describe the repository change"></textarea>
+      </label>
+      <div class="atk-grid">
+        <label class="atk-field">
+          <span class="atk-label">Repository</span>
+          <select name="repo" required></select>
+        </label>
+        <label class="atk-field">
+          <span class="atk-label">Researcher account</span>
+          <select name="account" required></select>
+        </label>
+      </div>
+    </div>`;
+}
+
 export function automationTemplate() {
   return `
     <div class="atk automation-tool">
       <div class="atk-toolbar">
         <div class="atk-tabs" role="tablist">
-          <button type="button" class="atk-tab" role="tab" data-view="new">New ticket</button>
           <button type="button" class="atk-tab" role="tab" data-view="tickets">
             Tickets
             <span class="atk-count" data-count hidden></span>
@@ -12,43 +32,16 @@ export function automationTemplate() {
         </div>
         <div class="atk-toolbar-right">
           <span class="atk-notice automation-tool-notice" role="status"></span>
+          <button type="button" class="atk-btn atk-btn--primary" data-action="new-ticket">New ticket</button>
           <button type="button" class="atk-btn atk-btn--ghost" data-action="refresh">Refresh</button>
           <button type="button" class="atk-btn atk-btn--ghost" data-action="close-panel" aria-label="Close Automation">Close</button>
         </div>
       </div>
 
-      <section class="atk-pane" data-pane="new">
-        <form class="atk-card atk-form automation-tool-form">
-          <div class="atk-card-head">
-            <h2>New automation ticket</h2>
-            <p>Describe the repository change. The selected AI account works on it step by step and you review the result.</p>
-          </div>
-          <label class="atk-field">
-            <span class="atk-label">Prompt</span>
-            <textarea name="prompt" rows="7" required placeholder="Describe the repository change"></textarea>
-          </label>
-          <div class="atk-grid">
-            <label class="atk-field">
-              <span class="atk-label">Repository</span>
-              <select name="repo" required></select>
-            </label>
-            <label class="atk-field">
-              <span class="atk-label">Researcher account</span>
-              <select name="account" required></select>
-            </label>
-          </div>
-          <div class="atk-form-actions">
-            <button type="submit" class="atk-btn atk-btn--primary">Send ticket</button>
-            <button type="button" class="atk-btn" data-view-go="tickets">View tickets</button>
-          </div>
-        </form>
-      </section>
-
-      <section class="atk-pane" data-pane="tickets" hidden>
+      <section class="atk-pane" data-pane="tickets">
         <div class="atk-filters">
           <input type="search" name="query" class="atk-search" placeholder="Search tickets by title, repo or prompt" autocomplete="off">
           <select name="filterRepo" class="atk-filter-repo"><option value="">All repositories</option></select>
-          <button type="button" class="atk-btn atk-btn--primary" data-view-go="new">New ticket</button>
         </div>
         <div class="atk-chips" data-chips></div>
         <div class="atk-list" data-list></div>

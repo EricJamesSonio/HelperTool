@@ -5,7 +5,7 @@ export const state = {
   accounts: [],
   deleted: new Set(),
   busy: false,
-  view: 'new',
+  view: 'tickets',
   selectedId: '',
   selectedStep: null,
   filter: 'all',

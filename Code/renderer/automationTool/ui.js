@@ -22,6 +22,10 @@ import {
   liveStamp,
   startLiveTicker,
 } from './pixelBot.js';
+import { openModal } from '../utils/uiModal.js';
+import { newTicketFormTemplate } from './template.js';
+
+let newTicketModal = null;
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -78,16 +82,6 @@ function selectedTicket() {
 }
 
 function renderSelects() {
-  const repo = root.querySelector('[name="repo"]');
-  const account = root.querySelector('[name="account"]');
-  const previousRepo = repo.value;
-  const previousAccount = account.value;
-  repo.replaceChildren();
-  for (const item of state.repos) {
-    const option = node('option', '', item.name + (item.active ? ' (current)' : ''));
-    option.value = item.path;
-    repo.appendChild(option);
-  }
   const filterRepo = root.querySelector('[name="filterRepo"]');
   const selectedFilterRepo = filterRepo.value;
   filterRepo.replaceChildren(node('option', '', 'All repositories'));
@@ -98,6 +92,20 @@ function renderSelects() {
     filterRepo.appendChild(option);
   }
   filterRepo.value = selectedFilterRepo;
+  if (newTicketModal) fillNewTicketSelects(newTicketModal.el);
+}
+function fillNewTicketSelects(scope) {
+  const repo = scope.querySelector('[name="repo"]');
+  const account = scope.querySelector('[name="account"]');
+  if (!repo || !account) return;
+  const previousRepo = repo.value;
+  const previousAccount = account.value;
+  repo.replaceChildren();
+  for (const item of state.repos) {
+    const option = node('option', '', item.name + (item.active ? ' (current)' : ''));
+    option.value = item.path;
+    repo.appendChild(option);
+  }
   if (state.repos.some((item) => item.path === previousRepo)) {
     repo.value = previousRepo;
   } else if (appState.selectedRepoPath && state.repos.some((item) => item.path === appState.selectedRepoPath)) {
@@ -109,7 +117,7 @@ function renderSelects() {
 
   account.replaceChildren();
   for (const item of state.accounts) {
-    const option = node('option', '', item.serviceName + ' · ' + item.tabId + ' · ' + item.state);
+    const option = node('option', '', item.serviceName + ' \u00b7 ' + item.tabId + ' \u00b7 ' + item.state);
     option.value = item.tabId;
     option.disabled = !['active', 'asleep'].includes(item.state);
     account.appendChild(option);
@@ -118,6 +126,49 @@ function renderSelects() {
     && ['active', 'asleep'].includes(item.state));
   const available = previouslySelected || state.accounts.find((item) => ['active', 'asleep'].includes(item.state));
   if (available) account.value = available.tabId;
+}
+
+async function submitNewTicket({ el }) {
+  const prompt = el.querySelector('[name="prompt"]').value.trim();
+  const repoPath = el.querySelector('[name="repo"]').value;
+  const accountId = el.querySelector('[name="account"]').value;
+  const account = state.accounts.find((item) => item.tabId === accountId);
+  if (!prompt || !repoPath || !account) {
+    throw new Error('Choose a repository, an available account, and enter a prompt.');
+  }
+  const result = await api().create({
+    repoPath,
+    repoName: state.repos.find((item) => item.path === repoPath)?.name,
+    prompt,
+    accountId,
+    serviceId: account.serviceId,
+  });
+  if (!result || !result.ok) throw new Error((result && result.error) || 'Ticket could not be started');
+  notice('Ticket sent.');
+  try {
+    await refresh();
+  } catch (refreshError) {
+    notice('Ticket status could not be refreshed: ' + refreshError.message, true);
+  }
+  if (result.ticket && result.ticket.id) openDetail(result.ticket.id);
+  else setView('tickets');
+}
+
+function openNewTicketModal() {
+  if (newTicketModal) return;
+  newTicketModal = openModal({
+    title: 'New automation ticket',
+    bodyHtml: newTicketFormTemplate(),
+    submitText: 'Send ticket',
+    onClose: () => {
+      newTicketModal = null;
+    },
+    onMount: (modal) => {
+      modal.el.style.zIndex = '10001';
+      fillNewTicketSelects(modal.el);
+    },
+    onSubmit: submitNewTicket,
+  });
 }
 
 function renderChrome() {
@@ -679,13 +730,7 @@ export async function refresh() {
     state.repos = repos.repos || [];
     state.accounts = accounts.accounts || [];
     renderSelects();
-    if (firstLoad) {
-      firstLoad = false;
-      if (state.view === 'new' && state.tickets.length) setView('tickets');
-      else renderAll();
-    } else {
-      renderAll();
-    }
+    renderAll();
     notice(accounts.ok ? '' : 'Researcher unavailable: ' + accounts.error, !accounts.ok);
   } finally {
     state.busy = false;
@@ -715,7 +760,7 @@ function bindTicketEvents() {
 export function render(container, focusTicketId) {
   root = container;
   root.innerHTML = automationTemplate();
-  firstLoad = !focusTicketId;
+  firstLoad = false;
   state.selectedId = focusTicketId || '';
   state.selectedStep = null;
   state.filter = 'all';
@@ -727,15 +772,12 @@ export function render(container, focusTicketId) {
     if (event.target === event.currentTarget) finishRemoveDialog(false);
   });
   for (const tab of root.querySelectorAll('[data-view]')) {
-    tab.addEventListener('click', () => setView(tab.dataset.view));
-  }
-  for (const go of root.querySelectorAll('[data-view-go]')) {
-    go.addEventListener('click', () => {
+    tab.addEventListener('click', () => {
       state.selectedId = '';
-      setView(go.dataset.viewGo);
-      if (go.dataset.viewGo === 'new') root.querySelector('[name="prompt"]').focus();
+      setView(tab.dataset.view);
     });
   }
+  root.querySelector('[data-action="new-ticket"]').addEventListener('click', openNewTicketModal);
   root.querySelector('[data-action="refresh"]').addEventListener('click', () => {
     refresh().catch((err) => notice(err.message, true));
   });
@@ -746,44 +788,8 @@ export function render(container, focusTicketId) {
     state.query = event.target.value;
     renderList();
   });
-  root.querySelector('.atk-form').addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const prompt = form.elements.prompt.value.trim();
-    const repoPath = form.elements.repo.value;
-    const accountId = form.elements.account.value;
-    const account = state.accounts.find((item) => item.tabId === accountId);
-    if (!prompt || !repoPath || !account) return notice('Choose a repository, an available account, and enter a prompt.', true);
-    const button = form.querySelector('[type="submit"]');
-    button.disabled = true;
-    notice('Starting ticket…');
-    try {
-      const result = await api().create({
-        repoPath,
-        repoName: state.repos.find((item) => item.path === repoPath)?.name,
-        prompt,
-        accountId,
-        serviceId: account.serviceId,
-      });
-      if (!result || !result.ok) throw new Error((result && result.error) || 'Ticket could not be started');
-      form.elements.prompt.value = '';
-      notice('Ticket sent.');
-      await refresh();
-      if (result.ticket && result.ticket.id) openDetail(result.ticket.id);
-      else setView('tickets');
-    } catch (err) {
-      notice(err.message, true);
-      try {
-        await refresh();
-      } catch (refreshError) {
-        notice(err.message + ' Ticket status could not be refreshed: ' + refreshError.message, true);
-      }
-    } finally {
-      button.disabled = false;
-    }
-  });
   bindTicketEvents();
-  setView(focusTicketId ? 'detail' : 'new');
+  setView(focusTicketId ? 'detail' : 'tickets');
   return refresh();
 }
 
