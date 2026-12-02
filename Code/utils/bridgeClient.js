@@ -14,6 +14,16 @@ function createClient(opts = {}) {
   const retryDelayMs = Number.isFinite(opts.retryDelayMs) ? opts.retryDelayMs : RETRY_DELAY_MS;
   const sleep = opts.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 
+  function isApplicationError(data) {
+    if (!data || typeof data.error !== 'string') return false;
+    try {
+      const nested = JSON.parse(data.error);
+      return !!nested && typeof nested.reason === 'string';
+    } catch {
+      return false;
+    }
+  }
+
   async function request(method, pathname, body) {
     let lastError = new Error('researcher tool is not reachable');
     for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -45,7 +55,9 @@ function createClient(opts = {}) {
           const error = new Error(method + ' ' + pathname + ' -> ' + res.status);
           error.status = res.status;
           error.body = data;
-          if (res.status !== 408 && res.status !== 425 && res.status !== 429 && res.status < 500) {
+          error.retryable = res.status === 408 || res.status === 425 || res.status === 429
+            || (res.status >= 500 && !isApplicationError(data));
+          if (!error.retryable) {
             throw error;
           }
           lastError = error;
@@ -53,8 +65,7 @@ function createClient(opts = {}) {
         }
         return data === null ? {} : data;
       } catch (err) {
-        if (Number.isInteger(err && err.status)
-          && err.status !== 408 && err.status !== 425 && err.status !== 429 && err.status < 500) {
+        if (err && err.retryable === false) {
           throw err;
         }
         lastError = controller.signal.aborted

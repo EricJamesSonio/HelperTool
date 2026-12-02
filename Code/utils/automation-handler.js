@@ -65,6 +65,32 @@ function createAutomationHandler(ctx) {
   const inFlightEvents = new Map();
   const followupsInFlight = new Set();
 
+  function followupErrorMessage(err) {
+    let detail = '';
+    const body = err && err.body;
+    if (body && typeof body === 'object') {
+      detail = typeof body.reason === 'string' ? body.reason
+        : typeof body.error === 'string' ? body.error : '';
+      if (detail) {
+        try {
+          const nested = JSON.parse(detail);
+          if (nested && typeof nested.reason === 'string') detail = nested.reason;
+        } catch {
+          // Keep the plain response text when it is not nested JSON.
+        }
+      }
+    }
+    if (detail === 'job_missing' || detail === 'job_not_found' || detail === 'job_closed') {
+      return 'The Researcher conversation is no longer active. Restart ResearcherTool and use a ticket whose conversation is still open.';
+    }
+    if (detail === 'not_waiting') {
+      return 'ResearcherTool is still processing this conversation. Wait for its reply, then retry the follow-up.';
+    }
+    return detail
+      ? 'Could not send follow-up: ' + detail
+      : 'Could not send follow-up: ' + (err && err.message ? err.message : 'bridge request failed');
+  }
+
   function publish(ticketId) {
     const ticket = store.get(ticketId);
     if (ticket) send('automation:ticket', ticket);
@@ -134,6 +160,12 @@ function createAutomationHandler(ctx) {
     }
     followupsInFlight.add(ticket.id);
     try {
+      const job = await client.get('/jobs/' + encodeURIComponent(ticket.id));
+      if (!job || job.awaitingHumanReview !== true) {
+        const jobState = job && job.state ? ' (Researcher state: ' + job.state + ')' : '';
+        throw new Error('ResearcherTool has not held this conversation for review' + jobState
+          + '. Restart ResearcherTool before retrying; this ticket may belong to an older run.');
+      }
       await sendNext(ticket, { mode: 'send_followup', text: prompt });
       if (typeof store.addTimeline === 'function') {
         store.addTimeline(ticket.id, {
@@ -142,10 +174,15 @@ function createAutomationHandler(ctx) {
           text: prompt,
         });
       }
-      setState(ticket.id, 'prompting', 'follow-up prompt sent in the current AI conversation');
+      setState(ticket.id, 'prompting', 'follow-up prompt sent in the current AI conversation', { error: '' });
       return { ok: true, ticket: publish(ticket.id) };
     } catch (err) {
-      return { ok: false, error: err && err.message ? err.message : 'followup_send_failed' };
+      const message = err && err.body ? followupErrorMessage(err)
+        : err && err.message ? err.message : 'followup_send_failed';
+      store.update(ticket.id, { error: message });
+      store.log(ticket.id, 'error', message);
+      publish(ticket.id);
+      return { ok: false, error: message };
     } finally {
       followupsInFlight.delete(ticket.id);
     }
