@@ -13,6 +13,7 @@ export function automationTemplate() {
         <div class="atk-toolbar-right">
           <span class="atk-notice automation-tool-notice" role="status"></span>
           <button type="button" class="atk-btn atk-btn--ghost" data-action="refresh">Refresh</button>
+          <button type="button" class="atk-btn atk-btn--ghost" data-action="close-panel" aria-label="Close Automation">Close</button>
         </div>
       </div>
 

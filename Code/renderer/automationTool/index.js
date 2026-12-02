@@ -9,6 +9,9 @@ function ensurePanel() {
   const made = createAutomationTicketsPanel();
   panel = made.panel;
   container = made.container;
+  container.addEventListener('click', (event) => {
+    if (event.target.closest('[data-action="close-panel"]')) close();
+  });
 }
 
 export async function open(focusTicketId) {

@@ -234,7 +234,19 @@ function renderList() {
     list.appendChild(empty);
     return;
   }
-  for (const ticket of items) list.appendChild(renderRow(ticket));
+  for (const ticket of items) {
+    try {
+      list.appendChild(renderRow(ticket));
+    } catch (error) {
+      console.error('[Automation] Could not render ticket row:', ticket && ticket.id, error);
+      const row = node('article', 'atk-row');
+      row.dataset.category = 'failed';
+      row.appendChild(node('strong', 'atk-row-title', ticket.title || ticket.repoName || ticket.id || 'Ticket'));
+      const message = error instanceof Error ? error.message : String(error);
+      row.appendChild(node('p', 'atk-error-line', 'Could not render this ticket: ' + message));
+      list.appendChild(row);
+    }
+  }
 }
 
 function renderRow(ticket) {

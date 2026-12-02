@@ -23,7 +23,8 @@ export function stateLabel(stateName) {
 export function categoryOf(stateName) {
   if (stateName === 'awaiting_human_review') return 'review';
   if (stateName === 'done') return 'done';
-  if (stateName === 'failed' || stateName === 'cancelled') return 'failed';
+  if (stateName === 'failed' || stateName === 'cancelled'
+    || (stepIndexOf(stateName) < 0 && !TERMINAL.has(stateName))) return 'failed';
   return 'active';
 }
 
@@ -46,8 +47,14 @@ export function timeAgo(ts) {
   return Math.floor(hours / 24) + 'd ago';
 }
 
+function eventsOf(ticket) {
+  return Array.isArray(ticket.events)
+    ? ticket.events.filter((event) => event && typeof event === 'object')
+    : [];
+}
+
 function segmentsOf(ticket) {
-  const events = (ticket.events || []).slice().sort((a, b) => a.at - b.at);
+  const events = eventsOf(ticket).slice().sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
   const now = Date.now();
   const segments = [];
   if (!events.length) {
@@ -91,7 +98,8 @@ export function computeSteps(ticket) {
     step.windows.push([segment.start, segment.end]);
   }
   const stateName = ticket.state;
-  const ended = stateName === 'failed' || stateName === 'cancelled';
+  const knownState = stateName === 'done' || TERMINAL.has(stateName) || stepIndexOf(stateName) >= 0;
+  const ended = stateName === 'failed' || stateName === 'cancelled' || !knownState;
   let current = stepIndexOf(stateName);
   if (ended) {
     current = -1;
@@ -108,7 +116,7 @@ export function computeSteps(ticket) {
     if (stateName === 'done') step.status = 'done';
     else if (step.index < current) step.status = 'done';
     else if (step.index === current) {
-      if (ended) step.status = stateName === 'failed' ? 'failed' : 'cancelled';
+      if (ended) step.status = stateName === 'cancelled' ? 'cancelled' : 'failed';
       else step.status = step.def.human ? 'waiting' : 'active';
     } else step.status = 'pending';
   }
@@ -132,7 +140,8 @@ export function ticketTimeline(ticket) {
   const stateKeys = new Set(entries
     .filter((entry) => entry.kind === 'state')
     .map((entry) => [entry.at, entry.from, entry.to].join('|')));
-  for (const event of ticket.events || []) {
+  const events = eventsOf(ticket);
+  for (const event of events) {
     const key = [event.at, event.from, event.to].join('|');
     if (stateKeys.has(key)) continue;
     stateKeys.add(key);
@@ -148,8 +157,9 @@ export function ticketTimeline(ticket) {
   const logKeys = new Set(entries
     .filter((entry) => entry.kind === 'log')
     .map((entry) => [entry.at, entry.title, entry.text].join('|')));
-  const stateLogKeys = new Set((ticket.events || []).map((event) => [event.at, event.note].join('|')));
-  for (const entry of ticket.log || []) {
+  const stateLogKeys = new Set(events.map((event) => [event.at, event.note].join('|')));
+  const log = Array.isArray(ticket.log) ? ticket.log : [];
+  for (const entry of log) {
     const title = entry.level || 'info';
     const text = entry.msg;
     if (stateLogKeys.has([entry.at, text].join('|')) || logKeys.has([entry.at, title, text].join('|'))) continue;
