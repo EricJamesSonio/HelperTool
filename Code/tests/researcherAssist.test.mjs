@@ -11,7 +11,7 @@ import {
   isSensitivePath,
   stripSensitiveTreeLines,
   buildFixReply,
-} from '../renderer/researcher/assist/protocol.js';
+} from '../renderer/researcher/assist/protocol.mjs';
 import { resolveRequests } from '../renderer/researcher/assist/pathResolver.js';
 import { createOrchestrator } from '../renderer/researcher/assist/orchestratorCore.js';
 

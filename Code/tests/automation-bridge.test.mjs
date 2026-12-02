@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { processAutomationText, processText } from '../renderer/flowTool/processor.mjs';
+
+const require = createRequire(import.meta.url);
+const ticketStore = require('../utils/ticketStore.js');
+const fileSeeder = require('../utils/fileSeeder.js');
+const { buildAutomationPrompt } = require('../utils/automationPrompt.js');
+
+test('processor classifies bridge protocol and parses code entries', () => {
+  assert.equal(processText('', '^|provide-codebase|^').kind, 'codebase_request');
+  assert.deepEqual(
+    processText('', '^|send-file-contents|^\n```text\nsrc/main.js\n```').paths,
+    ['src/main.js']
+  );
+  const output = processText('', '^|output-results|^\n```text\nsrc/main.js\n<<<START\nconsole.log(1);\n<<<END\n```');
+  assert.equal(output.kind, 'file_changes');
+  assert.equal(output.review.entries.length, 1);
+  assert.equal(output.review.entries[0].relPath, 'src/main.js');
+});
+
+test('output-results parsing accepts prose around complete file blocks', () => {
+  const reply = '^|output-results|^\nExplanation before the code.\n'
+    + 'text\nCopy\nDownload\ncode/src/renderer/styles/theme.css\n<<<START\n'
+    + ':root { --accent: #ff4d4d; }\n<<<END\n^|done-ready-review|^\n';
+  const output = processAutomationText('', reply);
+  assert.equal(output.kind, 'file_changes');
+  assert.equal(output.review.entries.length, 1);
+  assert.equal(output.review.entries[0].relPath, 'code/src/renderer/styles/theme.css');
+});
+
+test('output-results parsing reports a truncated file block', () => {
+  const output = processAutomationText('', '^|output-results|^\n```text\nsrc/theme.css\n<<<START\n:root {');
+  assert.equal(output.kind, 'file_changes');
+  assert.equal(output.review.entries.length, 0);
+  assert.match(output.review.error, /src\/theme\.css.*missing <<<END/);
+});
+
+test('an explicit repo-relative path bypasses ambiguous smart anchoring', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-explicit-preview-'));
+  try {
+    const relPath = 'code/src/renderer/styles/theme.css';
+    fs.mkdirSync(path.dirname(path.join(dir, relPath)), { recursive: true });
+    const preview = await fileSeeder.previewContent(dir, [{
+      relPath,
+      resolved: relPath,
+      mode: 'full',
+      content: ':root { --accent: #ff4d4d; }\n',
+    }]);
+    assert.equal(preview.details[0].resolved, relPath);
+    assert.equal(preview.details[0].ambiguous, false);
+    assert.equal(preview.details[0].warning, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('automation parser recognizes a marker after a short Claude skill preamble', () => {
+  const reply = 'Read the code-output-strict skill before replying to the HelperTool ticket\n'
+    + 'text ^|provide-codebase|^';
+  assert.equal(processText('', reply).kind, 'unknown');
+  assert.equal(processAutomationText('', reply).kind, 'codebase_request');
+});
+
+test('automation prompt includes HelperTool context, repository scope and response protocol', async () => {
+  const claudePrompt = await buildAutomationPrompt({
+    id: 'tkt_prompt',
+    repoName: 'sample project',
+    repoPath: 'C:\\work\\sample project',
+    prompt: 'Add a feature.',
+    serviceId: 'claude',
+  });
+  assert.equal(claudePrompt.startsWith('/code-output-strict'), false);
+  assert.match(claudePrompt, /Apply the Claude skill `\/code-output-strict`/);
+  assert.match(claudePrompt, /surgical targets must be named AST nodes/);
+  assert.match(claudePrompt, /You are the coding agent working through HelperTool/);
+  assert.match(claudePrompt, /Repository root path: C:\\work\\sample project/);
+  assert.match(claudePrompt, /repo=sample%20project/);
+  assert.match(claudePrompt, /TICKET WORKFLOW PROTOCOL/);
+  assert.ok(claudePrompt.includes('^|output-results|^'));
+
+  const deepseekPrompt = await buildAutomationPrompt({
+    id: 'tkt_deepseek',
+    repoName: 'sample',
+    repoPath: 'C:\\work\\sample',
+    prompt: 'Add a feature.',
+    serviceId: 'deepseek',
+  });
+  assert.equal(deepseekPrompt.startsWith('/code-output-strict'), false);
+});
+
+test('ticket store persists, transitions and filters tickets', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-ticket-store-'));
+  try {
+    ticketStore.init({ getPath: () => dir });
+    const created = ticketStore.create({
+      repoPath: path.join(dir, 'repo'),
+      prompt: 'Implement a feature',
+      accountId: 'claude-1',
+    });
+    assert.equal(created.state, 'draft');
+    assert.equal(ticketStore.transition(created.id, 'draft', 'queued', 'sent'), true);
+    assert.equal(ticketStore.transition(created.id, 'draft', 'failed', 'stale'), false);
+    assert.equal(ticketStore.list({ state: 'queued' }).length, 1);
+    assert.ok(created.timeline.some((event) => event.kind === 'task' && event.text === 'Implement a feature'));
+    assert.ok(ticketStore.get(created.id).timeline.some((event) => event.kind === 'state' && event.to === 'queued'));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8')).tickets[0].state, 'queued');
+    assert.equal(ticketStore.remove(created.id), true);
+    assert.equal(ticketStore.get(created.id), null);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'automation-tickets.json'), 'utf8')).tickets.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
