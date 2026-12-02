@@ -918,9 +918,17 @@ export async function initTools(feats, settingsManager) {
   _settingsManager = settingsManager;
   if (!_automationTicketEventsBound && window.electronAPI.automationTickets) {
     _automationTicketEventsBound = true;
-    window.electronAPI.automationTickets.onOpenFlowTool(({ repoPath }) => {
+    window.electronAPI.automationTickets.onOpenFlowTool(async ({ repoPath, historyId }) => {
       if (repoPath) state.selectedRepoPath = repoPath;
-      RUN.flow();
+      try {
+        const mod = await import('../flowTool/index.js');
+        _registry.closeAll();
+        if (historyId) await mod.openHistoryEntry(historyId);
+        else await mod.open();
+        _registry.register('flowTool', mod.getPanel());
+      } catch (err) {
+        console.error('[Automation] Could not open applied changes:', err);
+      }
     });
     window.electronAPI.automationTickets.onFocusTicket((ticketId) => {
       _registry.closeAll();
