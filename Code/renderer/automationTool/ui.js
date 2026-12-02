@@ -66,6 +66,13 @@ function api() {
   return window.electronAPI.automationTickets;
 }
 
+async function openAppliedChanges(ticket) {
+  const result = await api().openFlowTool(ticket.repoPath, ticket.historyId);
+  if (!result || !result.ok) {
+    throw new Error((result && result.error) || 'Could not open applied changes in Flow Tool');
+  }
+}
+
 function notice(text, error = false) {
   const el = root && root.querySelector('.atk-notice');
   if (!el) return;
@@ -238,8 +245,7 @@ function ticketActions(ticket, parent, withOpen) {
   }
   if (!withOpen) {
     actionButton(parent, 'Open flow tool', async () => {
-      const result = await api().openFlowTool(ticket.repoPath);
-      if (!result || !result.ok) notice((result && result.error) || 'Could not open Flow Tool', true);
+      await openAppliedChanges(ticket);
     });
   }
   actionButton(parent, 'Remove', async () => deleteTicket(ticket), 'danger');
@@ -411,6 +417,10 @@ function renderFlow(ticket, steps, selectedIndex) {
     }
     card.appendChild(foot);
     card.addEventListener('click', () => {
+      if (step.def.human && step.status === 'waiting' && ticket.historyId) {
+        openAppliedChanges(ticket).catch((err) => notice(err.message, true));
+        return;
+      }
       state.selectedStep = expanded ? -1 : i;
       renderDetail();
     });
@@ -493,9 +503,44 @@ function renderStepPanel(ticket, step, entries) {
     callout.appendChild(node('strong', '', 'Human review needed'));
     callout.appendChild(node('span', '', 'The changes are applied. Check them in the repository, then mark the ticket reviewed or revert it.'));
     const buttons = node('div', 'atk-callout-actions');
+    actionButton(buttons, 'Review applied changes', async () => openAppliedChanges(ticket), 'primary');
     actionButton(buttons, 'Mark reviewed', async () => runAction(() => api().markReviewed(ticket.id)), 'success');
     actionButton(buttons, 'Revert', async () => revertTicket(ticket), 'warn');
     callout.appendChild(buttons);
+
+    const form = node('form', 'atk-followup-form');
+    const prompt = node('textarea', 'atk-followup-input');
+    prompt.name = 'followup';
+    prompt.rows = 3;
+    prompt.maxLength = 100000;
+    prompt.placeholder = 'Add a follow-up request in this same AI conversation...';
+    prompt.setAttribute('aria-label', 'Follow-up prompt for the current AI conversation');
+    const submit = node('button', 'atk-btn atk-btn--primary', 'Send follow-up');
+    submit.type = 'submit';
+    form.append(prompt, submit);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const text = prompt.value.trim();
+      if (!text) {
+        notice('Enter a follow-up prompt first.', true);
+        prompt.focus();
+        return;
+      }
+      submit.disabled = true;
+      try {
+        const result = await api().sendFollowup(ticket.id, text);
+        if (!result || !result.ok) {
+          throw new Error((result && result.error) || 'Could not send follow-up prompt');
+        }
+        prompt.value = '';
+        await refresh();
+      } catch (err) {
+        notice(err.message, true);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    callout.appendChild(form);
     panel.appendChild(callout);
   }
   const log = node('div', 'atk-entries');
