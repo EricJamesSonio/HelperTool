@@ -206,6 +206,8 @@
 .atk-entry-text { max-height: 380px; overflow: auto; margin: 8px 0 0; padding: 10px; border-radius: 5px; background: var(--bg-base); color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-mono); }
 .atk-task summary { cursor: pointer; font-weight: 700; font-size: 13px; }
 .atk-task .atk-entry-text { margin-top: 12px; }
+.atk-history-card { margin-bottom: 14px; }
+.atk-history-card > summary { cursor: pointer; font-weight: 700; font-size: 13px; }
 
 .atk-confirm { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .78); }
 .atk-confirm[hidden] { display: none; }
@@ -313,3 +315,36 @@
 .atk-entry[data-kind="outbound"]::before { background: var(--green); }
 .atk-entry-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .atk-entry-tag { flex: 0 0 auto; padding: 1px 7px; border-radius: 3px; background: var(--bg-active); color: var(--text-secondary); font: 700 10px/1.5 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
+/* ===== Review-needed notification badge ===== */
+.atk-notify {
+  position: absolute;
+  top: -5px;
+  right: -8px;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--yellow, #fbbf24);
+  color: #000;
+  font: 800 10px/16px var(--font-ui);
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--bg-base);
+}
+
+.tools-sidebar-item[data-tool="automationTickets"] .tools-sidebar-item-icon {
+  position: relative;
+  overflow: visible;
+}
+
+#ideActivityBar .ide-ab-group > button.ide-auto-btn > .atk-notify {
+  top: 4px;
+  right: 5px;
+  bottom: auto;
+  left: auto;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+}
