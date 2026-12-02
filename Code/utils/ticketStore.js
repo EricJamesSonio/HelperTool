@@ -81,12 +81,21 @@ function create(input = {}) {
   }
   const now = Date.now();
   const title = String(input.prompt).trim().split(/\r?\n/)[0].slice(0, 100) || 'Automation task';
+  const images = Array.isArray(input.images)
+    ? input.images.map((image) => ({
+      name: String((image && image.name) || 'image'),
+      mimeType: String((image && image.mimeType) || ''),
+      size: Number(image && image.size) || 0,
+    }))
+    : [];
   const ticket = {
     id: input.id || 'tkt_' + now.toString(36) + Math.random().toString(36).slice(2, 7),
+
     title,
     repoPath: input.repoPath,
     repoName: input.repoName || path.basename(input.repoPath),
     prompt: input.prompt,
+    images,
     skill: input.skill || '',
     accountId: input.accountId,
     serviceId: input.serviceId || '',

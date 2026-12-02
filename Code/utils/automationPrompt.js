@@ -13,6 +13,10 @@ async function buildAutomationPrompt(ticket) {
   }
   const { PROTOCOL_PROMPT } = await protocolPromise;
   const repoEcho = encodeURIComponent(ticket.repoName);
+  const imageNames = Array.isArray(ticket.images) ? ticket.images.map((image) => image.name) : [];
+  const imageLines = imageNames.length
+    ? ['', 'Attached image(s) sent with this message: ' + imageNames.join(', ')]
+    : [];
   const prompt = [
     '<<<HELPER_JOB jobId=' + ticket.id + ' repo=' + repoEcho + '>>>',
     'You are the coding agent working through HelperTool for the user.',
@@ -25,10 +29,12 @@ async function buildAutomationPrompt(ticket) {
     '',
     'USER TASK',
     ticket.prompt,
+    ...imageLines,
     '',
     PROTOCOL_PROMPT,
   ];
   if (ticket.serviceId === 'claude') {
+
     const skillPath = path.join(__dirname, '..', 'renderer', 'flowTool', 'AI_RULE_LATEST.md');
     const skillRules = fs.readFileSync(skillPath, 'utf8');
     prompt.splice(prompt.length - 1, 0,
