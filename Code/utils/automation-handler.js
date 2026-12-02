@@ -1,0 +1,376 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const fileSeeder = require('./fileSeeder');
+const flowHistory = require('./flowHistory');
+const ticketStore = require('./ticketStore');
+const bridgeClient = require('./bridgeClient');
+
+const MAX_FILE_BYTES = 512 * 1024;
+const MAX_SEND_BYTES = 1800 * 1024;
+const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
+let processorPromise;
+
+function getProcessor() {
+  if (!processorPromise) {
+    const file = path.join(__dirname, '..', 'renderer', 'flowTool', 'processor.mjs');
+    processorPromise = import(require('url').pathToFileURL(file).href);
+  }
+  return processorPromise;
+}
+
+function within(root, target) {
+  const rel = path.relative(root, target);
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+}
+
+function assertSafeWriteTarget(repoRoot, relPath) {
+  const root = fs.realpathSync(repoRoot);
+  const target = path.resolve(root, String(relPath || ''));
+  if (!within(root, target)) throw new Error('change_path_outside_repo: ' + relPath);
+  let current = target;
+  while (current !== root) {
+    if (fs.existsSync(current) && !within(root, fs.realpathSync(current))) {
+      throw new Error('change_path_outside_repo: ' + relPath);
+    }
+    current = path.dirname(current);
+  }
+}
+
+function eventNote(body) {
+  return String(body.note || body.reason || body.state || body.kind || '').slice(0, 500);
+}
+
+function createAutomationHandler(ctx) {
+  const store = ctx.ticketStore || ticketStore;
+  const client = ctx.bridgeClient || bridgeClient;
+  const seeder = ctx.fileSeeder || fileSeeder;
+  const history = ctx.flowHistory || flowHistory;
+  const send = typeof ctx.send === 'function' ? ctx.send : () => {};
+  const onTransition = typeof ctx.onTransition === 'function' ? ctx.onTransition : () => {};
+  const docignore = ctx.docignoreUtils;
+
+  function publish(ticketId) {
+    const ticket = store.get(ticketId);
+    if (ticket) send('automation:ticket', ticket);
+    return ticket;
+  }
+
+  function setState(ticketId, state, note, patch) {
+    const ticket = store.get(ticketId);
+    if (!ticket) throw new Error('ticket_not_found');
+    const previousState = ticket.state;
+    if (ticket.state !== state) {
+      store.transition(ticketId, ticket.state, state, note);
+    }
+    if (patch) store.update(ticketId, patch);
+    const updated = publish(ticketId);
+    if (previousState !== state) onTransition(updated, previousState, state);
+    return updated;
+  }
+
+  async function sendNext(ticket, payload) {
+    const result = await client.post('/jobs/' + encodeURIComponent(ticket.id) + '/next', payload);
+    if (!result || result.ok !== true) throw new Error('researcher_next_failed');
+    let title = 'Follow-up sent to browser';
+    let text = '';
+    if (payload.mode === 'send_files') {
+      title = 'Requested files sent to browser';
+      text = (payload.files || []).map((file) => file.path + ' (' + Buffer.byteLength(file.content || '', 'utf8') + ' bytes)').join('\n');
+    } else if (payload.mode === 'send_tree') {
+      title = 'Repository tree sent to browser';
+      text = payload.tree || '';
+    } else if (payload.mode === 'stop') {
+      title = 'Stop sent to browser';
+      text = 'HelperTool asked Researcher to stop this job.';
+    } else if (payload.mode === 'send_retry') {
+      title = 'Asked browser to resend complete code blocks';
+      text = payload.text || '';
+    }
+    if (typeof store.addTimeline === 'function') {
+      store.addTimeline(ticket.id, { kind: 'outbound', title, text });
+      publish(ticket.id);
+    }
+  }
+
+  async function readFiles(ticket, requestedPaths) {
+    const root = fs.realpathSync(ticket.repoPath);
+    if (!docignore || typeof docignore.getIgnoreRules !== 'function') {
+      throw new Error('docignore service is unavailable');
+    }
+    await docignore.getIgnoreRules(ticket.repoPath);
+    const { isSensitivePath } = await import('../renderer/researcher/assist/protocol.mjs');
+    const files = [];
+    const missing = [];
+    let totalBytes = 0;
+    for (const requested of requestedPaths) {
+      if (typeof requested !== 'string' || !requested.trim()) continue;
+      const rel = requested.replace(/[\\/]+/g, path.sep);
+      const abs = path.resolve(root, rel);
+      if (!within(root, abs)) {
+        missing.push({ path: requested, reason: 'outside_repo' });
+        continue;
+      }
+      if (isSensitivePath(requested) || docignore.isIgnored(abs, ticket.repoPath)) {
+        missing.push({ path: requested, reason: 'ignored' });
+        continue;
+      }
+      try {
+        const real = fs.realpathSync(abs);
+        const stat = fs.statSync(real);
+        if (!within(root, real) || !stat.isFile() || stat.size > MAX_FILE_BYTES) {
+          missing.push({ path: requested, reason: 'not_readable' });
+          continue;
+        }
+        if (totalBytes + stat.size > MAX_SEND_BYTES) {
+          missing.push({ path: requested, reason: 'send_limit' });
+          continue;
+        }
+        files.push({ path: requested.replace(/\\/g, '/'), content: fs.readFileSync(real, 'utf8') });
+        totalBytes += stat.size;
+      } catch {
+        missing.push({ path: requested, reason: 'not_found' });
+      }
+    }
+    return { files, missing };
+  }
+
+  async function buildTree(ticket) {
+    if (!docignore || typeof docignore.getIgnoreRules !== 'function') {
+      throw new Error('docignore service is unavailable');
+    }
+    await docignore.getIgnoreRules(ticket.repoPath);
+    const tree = await ctx.fileOps.getFolderTree(ticket.repoPath, ticket.repoPath);
+    const { isSensitivePath } = await import('../renderer/researcher/assist/protocol.mjs');
+    const lines = [];
+    const walk = (nodes, prefix) => {
+      for (let i = 0; i < nodes.length; i += 1) {
+        const node = nodes[i];
+        if (isSensitivePath(node.name)) continue;
+        const last = i === nodes.length - 1;
+        lines.push(prefix + (last ? '`-- ' : '|-- ') + node.name + (node.type === 'folder' ? '/' : ''));
+        if (node.type === 'folder') walk(node.children || [], prefix + (last ? '    ' : '|   '));
+      }
+    };
+    lines.push(path.basename(ticket.repoPath) + '/');
+    walk(tree, '');
+    return lines.join('\n');
+  }
+
+  async function applyChanges(ticket, review) {
+    if (!review.entries.length) throw new Error(review.error || 'no_file_changes');
+    const previewEntries = review.entries.map((entry) => {
+      assertSafeWriteTarget(ticket.repoPath, entry.relPath);
+      return Object.assign({}, entry, { resolved: entry.relPath.replace(/\\/g, '/') });
+    });
+    const preview = await seeder.previewContent(ticket.repoPath, previewEntries);
+    if (!preview || !Array.isArray(preview.details)) throw new Error('file_preview_failed');
+    const accepted = [];
+    const failed = [];
+    for (let i = 0; i < review.entries.length; i += 1) {
+      const entry = review.entries[i];
+      const detail = preview.details[i];
+      if (!detail || !detail.resolved || detail.ambiguous || detail.warning || detail.parseWarning) {
+        failed.push({ path: entry.relPath, reason: (detail && (detail.warning || detail.parseWarning)) || 'ambiguous_or_invalid_path' });
+        continue;
+      }
+      assertSafeWriteTarget(ticket.repoPath, detail.resolved);
+      accepted.push(Object.assign({}, entry, {
+        resolved: detail.resolved,
+        content: detail.content,
+        allowInvalid: false,
+      }));
+    }
+    let applied = [];
+    let historyId = null;
+    if (accepted.length) {
+      const result = await history.applyWithHistory(ticket.repoPath, accepted, {
+        title: 'Automation: ' + ticket.title,
+      });
+      if (!result || result.error) throw new Error((result && result.error) || 'apply_failed');
+      applied = [...(result.created || []), ...(result.overwritten || []), ...(result.patched || [])];
+      historyId = result.historyId || null;
+      for (const err of result.errors || []) {
+        failed.push({ path: err.path || err.original || '', reason: err.error || err.warning || 'apply_failed' });
+      }
+    }
+    return { applied, failed, historyId };
+  }
+
+  async function recoverMalformedOutput(ticket, reason) {
+    const attempts = Number(ticket.formatRetryCount) || 0;
+    if (attempts < 1) {
+      const text = [
+        'The previous code response could not be applied because HelperTool could not parse a complete file block.',
+        'Reason: ' + reason,
+        'Please resend the entire result now. Put ^|output-results|^ alone on the first line, then one ```text container for the whole batch.',
+        'For each file use its full repo-relative path on a line, then <<<START, the complete file contents, and <<<END on its own line.',
+        'Do not omit either delimiter or truncate the file. Put ^|done-ready-review|^ after the closing code container.',
+        'Do not say that the changes were applied; HelperTool applies them locally.',
+      ].join('\n');
+      store.update(ticket.id, { formatRetryCount: attempts + 1 });
+      store.log(ticket.id, 'warn', 'Code output was incomplete or malformed; asking the browser to resend it once. ' + reason);
+      publish(ticket.id);
+      await sendNext(ticket, { mode: 'send_retry', text });
+      return;
+    }
+
+    const failure = 'Could not parse a complete code response after one retry: ' + reason;
+    setState(ticket.id, 'failed', failure, { error: failure });
+    store.log(ticket.id, 'error', failure);
+    publish(ticket.id);
+    await sendNext(ticket, { mode: 'stop' });
+  }
+
+  async function handleReply(ticket, text) {
+    const processor = await getProcessor();
+    const result = processor.processAutomationText(ticket.repoPath, text);
+    if (result.kind === 'file_request') {
+      const echoMatch = /^\s*repo=(.+?)\s*$/im.exec(text);
+      let echoedRepo = echoMatch ? echoMatch[1].trim() : '';
+      if (echoedRepo) {
+        try { echoedRepo = decodeURIComponent(echoedRepo); } catch { /* compare the literal echo below */ }
+      }
+      if (echoMatch && echoedRepo.toLowerCase() !== ticket.repoName.trim().toLowerCase()) {
+        setState(ticket.id, 'failed', 'repo_mismatch', { error: 'repo_mismatch' });
+        await sendNext(ticket, { mode: 'stop' });
+        return;
+      }
+      setState(ticket.id, 'reading_files', 'reading requested files');
+      const { files, missing } = await readFiles(ticket, result.paths);
+      if (!files.length) {
+        setState(ticket.id, 'failed', 'no_readable_files', { error: 'no_readable_files' });
+        await sendNext(ticket, { mode: 'stop' });
+        return;
+      }
+      store.update(ticket.id, {
+        sentFiles: ticket.sentFiles.concat(files.map((file) => file.path)),
+        round: Number(ticket.round) || 0,
+      });
+      store.log(ticket.id, 'info', 'Sent ' + files.length + ' requested file(s)'
+        + (missing.length ? '; ' + missing.length + ' omitted' : ''));
+      publish(ticket.id);
+      setState(ticket.id, 'sending_files', 'sending requested files');
+      await sendNext(ticket, { mode: 'send_files', files });
+      return;
+    }
+    if (result.kind === 'codebase_request') {
+      setState(ticket.id, 'sending_tree', 'building repository tree');
+      const tree = await buildTree(ticket);
+      await sendNext(ticket, { mode: 'send_tree', tree });
+      return;
+    }
+    if (result.kind === 'file_changes') {
+      if (result.review.error) {
+        await recoverMalformedOutput(ticket, result.review.error);
+        return;
+      }
+      setState(ticket.id, 'applying', 'applying assistant changes');
+      const { isSensitivePath } = await import('../renderer/researcher/assist/protocol.mjs');
+      for (const entry of result.review.entries) {
+        assertSafeWriteTarget(ticket.repoPath, entry.relPath);
+        if (isSensitivePath(entry.relPath)) throw new Error('change_path_is_sensitive: ' + entry.relPath);
+      }
+      const applied = await applyChanges(ticket, result.review);
+      const nextState = applied.applied.length ? 'awaiting_human_review' : 'failed';
+      const failureReason = applied.failed
+        .map((file) => file.path + ': ' + file.reason)
+        .join('; ') || 'The seeder did not change any files.';
+      const stateNote = applied.applied.length
+        ? 'changes applied; review required'
+        : 'no changes applied: ' + failureReason;
+      setState(ticket.id, nextState, stateNote, {
+        appliedFiles: applied.applied,
+        failedFiles: applied.failed,
+        historyId: applied.historyId,
+        error: applied.applied.length ? '' : failureReason,
+        reviewAcked: false,
+      });
+      store.log(ticket.id, applied.applied.length ? 'info' : 'error', [
+        applied.applied.length ? 'Applied: ' + applied.applied.join(', ') : 'No files applied.',
+        applied.failed.length
+          ? 'Skipped: ' + applied.failed.map((file) => file.path + ' (' + file.reason + ')').join('; ')
+          : '',
+      ].filter(Boolean).join(' '));
+      await sendNext(ticket, { mode: 'stop' });
+      return;
+    }
+    if (result.kind === 'human_review' || result.kind === 'done_ready_review') {
+      setState(ticket.id, 'awaiting_human_review', result.kind, { reviewAcked: false });
+      for (const line of result.lines || []) store.log(ticket.id, 'info', line);
+      publish(ticket.id);
+      await sendNext(ticket, { mode: 'stop' });
+      return;
+    }
+    setState(ticket.id, 'failed', 'unrecognized_reply', { error: 'unrecognized_reply' });
+    store.log(ticket.id, 'error', String(text || '').slice(0, 2000));
+    publish(ticket.id);
+    await sendNext(ticket, { mode: 'stop' });
+  }
+
+  async function handleEvent(body) {
+    if (!body || typeof body.ticketId !== 'string' || typeof body.kind !== 'string') {
+      throw new Error('invalid_event');
+    }
+    const ticket = store.get(body.ticketId);
+    if (!ticket) throw new Error('ticket_not_found');
+    if (TERMINAL_STATES.has(ticket.state) && body.kind !== 'stop_ack') {
+      store.log(ticket.id, 'warn', 'Ignored event after terminal state: ' + body.kind);
+      publish(ticket.id);
+      return { ok: true, ignored: true };
+    }
+    if (body.kind === 'state' || body.kind === 'created') {
+      const state = body.to || body.state;
+      if (typeof state === 'string') {
+        setState(ticket.id, state, eventNote(body), {
+          round: Number.isFinite(body.round) ? body.round : ticket.round,
+        });
+      } else {
+        store.log(ticket.id, 'info', eventNote(body));
+        publish(ticket.id);
+      }
+      return { ok: true };
+    }
+    if (body.kind === 'reply') {
+      if (typeof body.text !== 'string') throw new Error('reply_text_required');
+      store.update(ticket.id, { round: Number.isFinite(body.round) ? body.round : ticket.round });
+      if (typeof store.addTimeline === 'function') {
+        store.addTimeline(ticket.id, {
+          kind: 'reply',
+          title: 'Browser reply · round ' + (Number.isFinite(body.round) ? body.round : ticket.round),
+          text: body.text,
+        });
+        publish(ticket.id);
+      }
+      try {
+        await handleReply(store.get(ticket.id), body.text);
+      } catch (err) {
+        const reason = err && err.message ? err.message : 'reply_processing_failed';
+        const current = store.get(ticket.id);
+        if (current && !TERMINAL_STATES.has(current.state)) {
+          setState(ticket.id, 'failed', reason, { error: reason });
+          store.log(ticket.id, 'error', 'Reply processing failed: ' + reason);
+          publish(ticket.id);
+        }
+      }
+      return { ok: true };
+    }
+    if (body.kind === 'failed') {
+      setState(ticket.id, 'failed', eventNote(body), { error: String(body.reason || 'researcher_failed') });
+      return { ok: true };
+    }
+    if (body.kind === 'cancelled') {
+      setState(ticket.id, 'cancelled', eventNote(body));
+      return { ok: true };
+    }
+    if (body.kind === 'stop_ack') return { ok: true };
+    store.log(ticket.id, 'warn', 'Ignored event: ' + body.kind);
+    publish(ticket.id);
+    return { ok: true, ignored: true };
+  }
+
+  return { handleEvent, publish };
+}
+
+module.exports = { createAutomationHandler };

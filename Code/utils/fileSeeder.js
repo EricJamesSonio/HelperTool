@@ -241,6 +241,17 @@ function resolveRelPath(basePath, relPath, cache) {
     return { resolved: anchored, candidates: relCands, ambiguous: true };
 }
 
+function normalizeExplicitRelPath(basePath, relPath) {
+    if (typeof relPath !== 'string' || !relPath.trim()) return null;
+    const root = path.resolve(basePath);
+    const target = path.resolve(root, relPath);
+    const relative = path.relative(root, target);
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+        return null;
+    }
+    return relative.replace(/\\/g, '/');
+}
+
 function toPosixRel(basePath, absPath) {
     return path.relative(basePath, absPath).replace(/\\/g, '/');
 }
@@ -359,12 +370,17 @@ async function previewContent(basePath, entries) {
     const details     = [];
     const cache       = new Map();
 
-    for (const { relPath, mode, target, content, warning: parseWarning } of entries) {
-        const { resolved, candidates, ambiguous } = resolveRelPath(basePath, relPath, cache);
-        const abs = path.join(basePath, resolved);
+    for (const { relPath, mode, target, content, warning: parseWarning, resolved: providedResolved } of entries) {
+        const explicitPath = providedResolved !== undefined && providedResolved !== null;
+        const normalizedExplicit = explicitPath ? normalizeExplicitRelPath(basePath, String(providedResolved)) : null;
+        const resolution = explicitPath
+            ? { resolved: normalizedExplicit || String(providedResolved), candidates: [], ambiguous: false }
+            : resolveRelPath(basePath, relPath, cache);
+        const { resolved, candidates, ambiguous } = resolution;
+        const abs = explicitPath && !normalizedExplicit ? basePath : path.join(basePath, resolved);
         const exists = fs.existsSync(abs);
 
-        let warning = null;
+        let warning = explicitPath && !normalizedExplicit ? 'resolved path is outside the base folder' : null;
         let effMode = mode ?? 'full';
         const surgical = isSurgical(effMode);
         const ext = extOf(resolved);

@@ -82,11 +82,16 @@ function getPort(role, opts) {
   return Number.isInteger(port) ? port : 0;
 }
 
+function getToken(opts) {
+  return normalize(readRaw(opts)).token;
+}
+
 module.exports = {
   ROLES,
   bridgeDir,
   bridgeFile,
   loadOrCreateToken,
+  getToken,
   publish,
   unpublish,
   readPorts,

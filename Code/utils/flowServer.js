@@ -3,9 +3,11 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const bridgeToken = require('./bridge-token');
 
 const VERSION = '0.1.0';
+const MAX_BODY = 5 * 1024 * 1024;
 
 function json(res, code, payload) {
   const body = JSON.stringify(payload);
@@ -23,7 +25,7 @@ function readBody(req) {
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > 5 * 1024 * 1024) {
+      if (size > MAX_BODY) {
         reject(new Error('body_too_large'));
         req.destroy();
         return;
@@ -42,31 +44,46 @@ function readBody(req) {
   });
 }
 
+function tokenMatches(given, expected) {
+  if (typeof given !== 'string' || !expected) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function createFlowServer(ctx) {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
-      
+
       if (req.method === 'GET' && url.pathname === '/health') {
         return json(res, 200, { ok: true, version: VERSION, bridge: 'helper/v1' });
       }
 
+      if (req.method === 'GET' && url.pathname === '/repos') {
+        return json(res, 200, typeof ctx.getRepos === 'function' ? ctx.getRepos() : []);
+      }
+
+      if (!tokenMatches(req.headers['x-local-token'], bridgeToken.getToken())) {
+        return json(res, 401, { error: 'unauthorized' });
+      }
+
       if (req.method === 'POST' && url.pathname === '/event') {
         const body = await readBody(req);
-        if (body.kind === 'reply' && ctx.onReply) {
-          ctx.onReply(body).catch(err => console.error('[flowServer] onReply error', err));
-        }
-        return json(res, 200, { ok: true });
+        if (typeof ctx.handleEvent !== 'function') return json(res, 503, { error: 'handler_unavailable' });
+        const result = await ctx.handleEvent(body);
+        return json(res, 200, result || { ok: true });
       }
 
       if (req.method === 'POST' && url.pathname === '/read-files') {
         const body = await readBody(req);
         const { repoPath, paths } = body;
         const files = [];
-        for (const p of paths) {
+        for (const p of Array.isArray(paths) ? paths : []) {
           try {
-            const abs = path.resolve(repoPath, p);
-            if (abs.startsWith(path.resolve(repoPath))) {
+            const root = path.resolve(repoPath);
+            const abs = path.resolve(root, p);
+            if (abs !== root && abs.startsWith(root + path.sep)) {
               const content = fs.readFileSync(abs, 'utf8');
               files.push({ path: p, content });
             }
@@ -79,7 +96,10 @@ function createFlowServer(ctx) {
 
       return json(res, 404, { error: 'not_found' });
     } catch (err) {
-      return json(res, 500, { error: err.message });
+      const message = err && err.message ? err.message : 'server_error';
+      const code = message === 'invalid_event' || message === 'reply_text_required' ? 400
+        : message === 'ticket_not_found' ? 404 : 500;
+      return json(res, code, { error: message });
     }
   });
 
@@ -88,18 +108,15 @@ function createFlowServer(ctx) {
       server.once('error', reject);
       server.listen(port, '127.0.0.1', () => {
         const actualPort = server.address().port;
-        try {
-          bridgeToken.publish({ role: 'helper', port: actualPort });
-        } catch (err) {
-          console.error('[flowServer] failed to publish port', err);
-        }
+        bridgeToken.publish({ role: 'helper', port: actualPort });
         resolve(actualPort);
       });
     }),
-    close: () => new Promise((resolve) => {
-      try { bridgeToken.unpublish('helper'); } catch (e) {}
-      server.close(resolve);
-    })
+    close: () => new Promise((resolve, reject) => {
+      bridgeToken.unpublish('helper');
+      if (!server.listening) return resolve();
+      server.close((err) => err ? reject(err) : resolve());
+    }),
   };
 }
 
