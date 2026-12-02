@@ -304,3 +304,37 @@
 .shortcut-setup-footer .shortcut-setup-btn-delete:hover {
   background: var(--red-dim);
 }
+/* delete "x" on custom shortcut buttons: shows on hover */
+.shortcut-btn.shortcut-custom .shortcut-custom-text {
+  pointer-events: none;
+}
+.shortcut-btn.shortcut-custom .shortcut-custom-del {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 15px;
+  height: 15px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--bg-base);
+  cursor: pointer;
+  z-index: 3;
+  line-height: 0;
+}
+.shortcut-btn.shortcut-custom .shortcut-custom-del svg {
+  display: block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+}
+.shortcut-btn.shortcut-custom:hover .shortcut-custom-del {
+  display: flex;
+}
+.shortcut-btn.shortcut-custom .shortcut-custom-del:hover {
+  background: color-mix(in srgb, var(--red) 80%, #fff);
+  transform: scale(1.12);
+}

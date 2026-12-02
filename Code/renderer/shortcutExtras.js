@@ -69,13 +69,53 @@ function ensureHost() {
   return true;
 }
 
+async function deleteItem(item) {
+  const repoPath = state.selectedRepoPath;
+  if (!repoPath) return false;
+  const confirmed = await showConfirmDialog(`Delete the "${item.name}" button?`);
+  if (!confirmed) return false;
+  try {
+    const rt = runtime.get(item.id);
+    if (rt && rt.running) {
+      try {
+        const termUI = await ensureTerminalUI();
+        termUI.killTerminalByLabel(labelFor(item));
+      } catch (_) {}
+    }
+    await window.electronAPI.shortcutSetConfig({ repoPath, type: 'extra-delete', id: item.id });
+    runtime.delete(item.id);
+    await reloadExtraShortcuts();
+    return true;
+  } catch (err) {
+    console.error('[ShortcutExtras] Delete failed:', err);
+    return false;
+  }
+}
+
 function buildButton(item) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'tool-btn shortcut-btn shortcut-custom';
   btn.dataset.id = item.id;
   btn.style.setProperty('--sc', safeColor(item.color));
-  btn.textContent = initials(item.name);
+
+  const text = document.createElement('span');
+  text.className = 'shortcut-custom-text';
+  text.textContent = initials(item.name);
+  btn.appendChild(text);
+
+  const del = document.createElement('span');
+  del.className = 'shortcut-custom-del';
+  del.setAttribute('role', 'button');
+  del.title = `Delete "${item.name}"`;
+  del.innerHTML =
+    '<svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 2l6 6M8 2L2 8"/></svg>';
+  del.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    deleteItem(item);
+  });
+  btn.appendChild(del);
 
   const rt = runtime.get(item.id);
   const running = !!(rt && rt.running);
@@ -204,7 +244,7 @@ function openEditor(item) {
           <label>Command to run</label>
           <input type="text" class="shortcut-setup-input sc-cmd" value="${esc(cur.command)}" placeholder="e.g. npm run worker" spellcheck="false"/>
         </div>
-        <p class="shortcut-setup-hint">This button belongs to this repo only. Left-click runs the command in the Terminal panel, right-click edits or deletes it.</p>
+        <p class="shortcut-setup-hint">This button belongs to this repo only. Left-click runs the command in the Terminal panel. Hover the button and click the x to delete it, or right-click to edit.</p>
       </div>
       <div class="shortcut-setup-footer">
         ${editing ? '<button class="shortcut-setup-btn shortcut-setup-btn-delete">Delete</button>' : ''}
@@ -268,16 +308,8 @@ function openEditor(item) {
   const delBtn = overlay.querySelector('.shortcut-setup-btn-delete');
   if (delBtn) {
     delBtn.addEventListener('click', async () => {
-      const confirmed = await showConfirmDialog(`Delete the "${cur.name}" button?`);
-      if (!confirmed) return;
-      try {
-        await window.electronAPI.shortcutSetConfig({ repoPath, type: 'extra-delete', id: cur.id });
-        runtime.delete(cur.id);
-        closeEditor();
-        await reloadExtraShortcuts();
-      } catch (err) {
-        console.error('[ShortcutExtras] Delete failed:', err);
-      }
+      const removed = await deleteItem(cur);
+      if (removed) closeEditor();
     });
   }
 
