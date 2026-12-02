@@ -33,6 +33,8 @@ import {
   createGraphifyPanel,
   createMcpPanel,
 } from './panels/panelFactory.js';
+import { init as initAutomationBadge, applyBadges as applyAutomationBadges } from '../automationTool/badge.js';
+
 
 const ICONS = {
   api: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="10" y1="16" x2="10" y2="19"/><line x1="1" y1="10" x2="4" y2="10"/><line x1="16" y1="10" x2="19" y2="10"/></svg>',
@@ -822,6 +824,8 @@ function populateSidebar() {
   }
 
   body.appendChild(frag);
+  initAutomationBadge();
+  applyAutomationBadges();
 }
 
 // ---- Shortcut actions ------------------------------------------------------
