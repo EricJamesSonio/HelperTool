@@ -219,8 +219,9 @@ export function mountHistory(root) {
     renderDetail();
   }
 
-  async function showHistory() {
+  async function showHistory(preferredId) {
     await loadItems();
+    if (preferredId && st.items.some((item) => item.id === preferredId)) st.id = preferredId;
     if (!st.items.find((i) => i.id === st.id)) st.id = st.items.length ? st.items[0].id : null;
     renderList();
     if (st.id) {
@@ -229,6 +230,22 @@ export function mountHistory(root) {
       st.record = null;
       renderDetail();
     }
+  }
+
+  async function openEntry(id) {
+    setNote('info', '');
+    right.dataset.mode = 'history';
+    await loadItems();
+    if (!st.items.some((item) => item.id === id)) {
+      st.id = null;
+      st.record = null;
+      renderList();
+      renderDetail();
+      setNote('error', 'Applied changes are no longer available in Flow Tool history.');
+      return false;
+    }
+    await select(id);
+    return true;
   }
 
   async function doRevert(paths) {
@@ -307,5 +324,5 @@ export function mountHistory(root) {
   });
 
   loadItems();
-  return { refresh: loadItems };
+  return { refresh: loadItems, openEntry };
 }

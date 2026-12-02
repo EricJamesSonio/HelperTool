@@ -1,5 +1,19 @@
 import { MARKERS, parseReply } from '../researcher/assist/protocol.mjs';
 
+const SURGICAL_HEADER_RE = /^(.*?)\s+\((add(?:\s+after|\s+before)?|replace|update|remove)\s*:\s*([^)]+)\)\s*$/i;
+
+function parseFileHeader(value) {
+  const raw = String(value || '').trim().replace(/^["'`]|["'`]$/g, '');
+  const match = SURGICAL_HEADER_RE.exec(raw);
+  if (!match) return { relPath: raw, mode: 'full', target: null };
+  const operation = match[2].toLowerCase().replace(/\s+/g, '');
+  const mode = operation === 'addafter' || operation === 'add' ? 'addAfter'
+    : operation === 'addbefore' ? 'addBefore'
+      : operation === 'remove' ? 'remove'
+        : 'update';
+  return { relPath: match[1].trim(), mode, target: match[3].trim() };
+}
+
 function parseFileEntries(container) {
   if (!container || typeof container.text !== 'string') {
     return { entries: [], error: 'No complete file blocks were found; expected a repo-relative path, <<<START, file contents, and <<<END.' };
@@ -10,25 +24,24 @@ function parseFileEntries(container) {
   for (let i = 0; i < lines.length; i += 1) {
     const start = /^(.*?)\s*<<<+\s*START\s*>*\s*$/i.exec(lines[i].trim());
     if (!start) continue;
-    let relPath = start[1].trim().replace(/^["'`]|["'`]$/g, '');
-    if (!relPath && i > 0) {
-      relPath = lines[i - 1].trim().replace(/^["'`]|["'`]$/g, '');
-    }
-    if (!relPath || relPath.includes('\0')) {
+    let header = start[1].trim();
+    if (!header && i > 0) header = lines[i - 1].trim();
+    const parsedHeader = parseFileHeader(header);
+    if (!parsedHeader.relPath || parsedHeader.relPath.includes('\0')) {
       error = 'A file block is missing its repo-relative path.';
       break;
     }
     let end = i + 1;
     while (end < lines.length && !/^\s*<<<+\s*END\s*>*\s*$/i.test(lines[end])) end += 1;
     if (end === lines.length) {
-      error = 'The file block for ' + relPath + ' is missing <<<END; the reply may have been cut off.';
+      error = 'The file block for ' + parsedHeader.relPath + ' is missing <<<END; the reply may have been cut off.';
       break;
     }
     entries.push({
-      relPath,
+      relPath: parsedHeader.relPath,
       content: lines.slice(i + 1, end).join('\n'),
-      mode: 'full',
-      target: null,
+      mode: parsedHeader.mode,
+      target: parsedHeader.target,
     });
     i = end;
   }

@@ -49,6 +49,12 @@ export async function open() {
   if (box) box.focus();
 }
 
+export async function openHistoryEntry(historyId) {
+  await open();
+  if (!historyApi) return false;
+  return historyApi.openEntry(historyId);
+}
+
 export function close() {
   const panel = document.getElementById('ftPanel');
   if (panel) panel.classList.remove('open');
