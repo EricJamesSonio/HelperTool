@@ -2,7 +2,7 @@ export const STEPS = [
   { key: 'queued', label: 'Queued', states: ['draft', 'queued'], desc: 'The ticket was created and is waiting to start.' },
   { key: 'wake', label: 'Wake account', states: ['waking', 'ready'], desc: 'The selected AI account is being woken and prepared.' },
   { key: 'prompt', label: 'Send prompt', states: ['prompting'], desc: 'The task prompt is being typed into the AI chat.' },
-  { key: 'ai', label: 'AI working', states: ['llm_working'], desc: 'The AI is reading the task and writing a reply.' },
+  { key: 'ai', label: 'AI working', states: ['llm_working'], desc: 'Claude is processing the task or a tool call; HelperTool waits for a complete response.' },
   { key: 'read', label: 'Read files', states: ['reading_files'], desc: 'The AI asked for files and HelperTool is reading them.' },
   { key: 'send', label: 'Send context', states: ['sending_files', 'sending_tree'], desc: 'Requested files or the folder tree are sent back to the AI.' },
   { key: 'apply', label: 'Apply code', states: ['applying'], desc: 'The AI code batch is being dry-run and applied to the repository.' },
