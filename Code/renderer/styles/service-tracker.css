@@ -1,9 +1,15 @@
+/* ============================================================
+   SERVICE TRACKER: Background Services modal + nav/rail icon.
+   Every color comes from the global theme variables.
+   ============================================================ */
+
 /* ── Overlay ── */
 .st-overlay {
   position: fixed;
   inset: 0;
   z-index: 99999;
-  background: rgba(0,0,0,0.5);
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -12,44 +18,57 @@
 /* ── Modal ── */
 .st-modal {
   background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-lg);
   width: 520px;
   max-width: 90vw;
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 12px 48px rgba(0,0,0,0.4);
+  box-shadow: var(--shadow-xl);
+  font-family: var(--font-ui);
+  color: var(--text-primary);
 }
 .st-modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 20px;
+  padding: 16px 20px;
   border-bottom: 1px solid var(--border-subtle);
 }
 .st-modal-title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--text-primary);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+}
+.st-modal-title svg {
+  color: var(--accent);
+  flex-shrink: 0;
+  display: block;
 }
 .st-modal-close {
-  width: 30px; height: 30px;
+  width: 30px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: none;
+  padding: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  border-radius: 6px;
-  font-size: 16px;
-  transition: all 0.15s;
+  border-radius: var(--r-sm);
+  transition: all var(--ease);
 }
-.st-modal-close:hover { background: rgba(248,113,113,0.15); color: #f85149; }
+.st-modal-close svg { display: block; }
+.st-modal-close:hover {
+  background: var(--red-dim);
+  border-color: var(--red);
+  color: var(--red);
+}
 .st-modal-body {
   padding: 16px 20px;
   overflow-y: auto;
@@ -63,8 +82,8 @@
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 1px;
-  color: var(--text-secondary);
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
   margin-bottom: 8px;
   padding: 0 4px;
 }
@@ -73,42 +92,78 @@
 .st-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  margin-bottom: 4px;
+  border-radius: var(--r-md);
   font-size: 13px;
   border: 1px solid transparent;
-  transition: all 0.15s;
+  transition: background var(--ease), border-color var(--ease);
 }
-.st-row:hover { background: var(--bg-hover); border-color: var(--border-subtle); }
-.st-row.st-row-running { border-color: rgba(99,138,255,0.25); background: rgba(99,138,255,0.06); }
-.st-row.st-row-done { border-color: rgba(63,185,80,0.25); background: rgba(63,185,80,0.06); }
-.st-row.st-row-failed { border-color: rgba(248,81,73,0.25); background: rgba(248,81,73,0.06); }
+.st-row:last-child { margin-bottom: 0; }
+.st-row:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+}
+.st-row.st-row-running {
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+}
+.st-row.st-row-done {
+  background: var(--green-dim);
+  border-color: color-mix(in srgb, var(--green) 30%, transparent);
+}
+.st-row.st-row-failed {
+  background: var(--red-dim);
+  border-color: color-mix(in srgb, var(--red) 32%, transparent);
+}
+
 .st-icon {
   width: 20px;
-  text-align: center;
-  font-size: 14px;
+  height: 20px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  line-height: 0;
+}
+.st-icon .st-svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  overflow: visible;
 }
 .st-label { flex: 1; color: var(--text-primary); font-weight: 500; }
-.st-status-text { color: var(--text-secondary); font-size: 12px; font-weight: 500; }
-
-/* ── Status icons ── */
-.st-idle { color: var(--text-faint); }
-.st-spinner {
-  color: var(--accent);
-  display: inline-flex;
-  animation: st-spin 0.8s linear infinite;
+.st-status-text {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
 }
+.st-row-running .st-status-text { color: var(--accent); }
+.st-row-failed  .st-status-text { color: var(--red); }
+
+/* ── Status icon colors (all from theme) ── */
+.st-svg-idle .st-ring {
+  stroke: var(--text-muted);
+  opacity: 0.55;
+}
+.st-svg-running .st-ring-faint {
+  stroke: var(--accent);
+  opacity: 0.25;
+}
+.st-svg-running .st-arc { stroke: var(--accent); }
+.st-svg-done   .st-disc { fill: var(--green); }
+.st-svg-failed .st-disc { fill: var(--red); }
+.st-svg-done   .st-mark,
+.st-svg-failed .st-mark { stroke: var(--bg-elevated); }
+
+.st-spinner { animation: st-spin 0.8s linear infinite; }
 @keyframes st-spin {
   from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  to   { transform: rotate(360deg); }
 }
-.st-done { color: #3fb950; }
-.st-failed { color: #f85149; }
 
 /* ── Footer summary ── */
 .st-footer {
@@ -120,22 +175,63 @@
   font-weight: 600;
 }
 
-/* ── Navbar button ── */
+/* ============================================================
+   NAV / RAIL BUTTON: gear icon centered, status badge in the
+   bottom-right corner. Works in the navbar and in the left rail.
+   ============================================================ */
 #stNavBtn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
   cursor: pointer;
 }
 #stNavBtn .st-nav-icon {
-  font-size: 16px;
-  line-height: 1;
+  display: block;
+  flex-shrink: 0;
 }
-.st-nav-badge {
-  font-size: 12px;
-  font-weight: 700;
-  transition: all 0.2s;
+
+#stNavBtn .st-nav-badge,
+#ideActivityBar #stNavBtn .st-nav-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 0;
+  line-height: 0;
+  background: var(--text-muted);
+  color: var(--bg-base);
+  box-shadow: 0 0 0 2px var(--bg-base);
+  pointer-events: none;
+  transition: background var(--ease);
 }
-.st-nav-badge.running { color: var(--accent); }
-.st-nav-badge.done    { color: #3fb950; }
-.st-nav-badge.failed  { color: #f85149; }
+#ideActivityBar #stNavBtn .st-nav-badge {
+  right: 9px;
+  bottom: 8px;
+}
+#stNavBtn .st-nav-badge:empty,
+#ideActivityBar #stNavBtn .st-nav-badge:empty {
+  display: none;
+}
+#stNavBtn .st-nav-badge svg,
+#ideActivityBar #stNavBtn .st-nav-badge svg {
+  display: block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+}
+#stNavBtn .st-nav-badge.running,
+#ideActivityBar #stNavBtn .st-nav-badge.running { background: var(--accent); }
+#stNavBtn .st-nav-badge.done,
+#ideActivityBar #stNavBtn .st-nav-badge.done    { background: var(--green); }
+#stNavBtn .st-nav-badge.failed,
+#ideActivityBar #stNavBtn .st-nav-badge.failed  { background: var(--red); }
+
+#stNavBtn .st-badge-spin { animation: st-spin 0.8s linear infinite; }

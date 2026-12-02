@@ -1,10 +1,10 @@
 const ALL_SERVICES = [
-  { id: 'worker',         label: 'Worker Process',        group: 'Core', icon: '⚙' },
-  { id: 'database',       label: 'Database Init',          group: 'Core', icon: '🗄' },
-  { id: 'symbolIndexer',  label: 'Symbol Indexer',         group: 'Core', icon: '🔍' },
-  { id: 'profileSync',    label: 'Profile Commit Sync',    group: 'Profile', icon: '🔄' },
-  { id: 'profileWatcher', label: 'Profile File Watcher',   group: 'Profile', icon: '👁' },
-  { id: 'prefetchProfile',label: 'Prefetch: Profile',      group: 'Prefetch', icon: '📥' },
+  { id: 'worker',          label: 'Worker Process',       group: 'Core' },
+  { id: 'database',        label: 'Database Init',        group: 'Core' },
+  { id: 'symbolIndexer',   label: 'Symbol Indexer',       group: 'Core' },
+  { id: 'profileSync',     label: 'Profile Commit Sync',  group: 'Profile' },
+  { id: 'profileWatcher',  label: 'Profile File Watcher', group: 'Profile' },
+  { id: 'prefetchProfile', label: 'Prefetch: Profile',    group: 'Prefetch' },
 ];
 
 const PROFILE_SERVICE_IDS = ['profileSync', 'profileWatcher', 'prefetchProfile'];
@@ -24,6 +24,40 @@ let _footer = null;
 let _navBtn = null;
 
 function _esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+const GEAR_PATHS = '<circle cx="10" cy="10" r="3"/><path d="M10 1v2M10 17v2M1 10h2M17 10h2M3.93 3.93l1.41 1.41M14.66 14.66l1.41 1.41M3.93 16.07l1.41-1.41M14.66 5.34l1.41-1.41"/>';
+
+// All status icons share one 16x16 grid and the same outer circle size,
+// so rows line up. Marks are centered on (8, 8).
+const _statusIcons = {
+  idle:
+    '<svg class="st-svg st-svg-idle" viewBox="0 0 16 16" width="16" height="16" fill="none">' +
+    '<circle class="st-ring" cx="8" cy="8" r="5.75" stroke-width="1.5"/></svg>',
+  running:
+    '<svg class="st-svg st-svg-running st-spinner" viewBox="0 0 16 16" width="16" height="16" fill="none">' +
+    '<circle class="st-ring-faint" cx="8" cy="8" r="5.75" stroke-width="1.75"/>' +
+    '<path class="st-arc" d="M8 2.25a5.75 5.75 0 0 1 5.75 5.75" stroke-width="1.75" stroke-linecap="round"/></svg>',
+  done:
+    '<svg class="st-svg st-svg-done" viewBox="0 0 16 16" width="16" height="16" fill="none">' +
+    '<circle class="st-disc" cx="8" cy="8" r="6.5"/>' +
+    '<path class="st-mark" d="M5.2 8.1l1.9 1.9 3.7-3.8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  failed:
+    '<svg class="st-svg st-svg-failed" viewBox="0 0 16 16" width="16" height="16" fill="none">' +
+    '<circle class="st-disc" cx="8" cy="8" r="6.5"/>' +
+    '<path class="st-mark" d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke-width="1.6" stroke-linecap="round"/></svg>',
+};
+
+const _badgeIcons = {
+  running:
+    '<svg class="st-badge-spin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">' +
+    '<path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5"/></svg>',
+  done:
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M3.6 8.2l3 3 5.8-6"/></svg>',
+  failed:
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">' +
+    '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+};
 
 async function _visibleServices() {
   let feats = null;
@@ -58,7 +92,7 @@ function _buildModal() {
     bodyHtml += `<div class="st-group"><div class="st-group-title">${_esc(groupName)}</div>`;
     for (const s of svcs) {
       bodyHtml += `<div class="st-row st-row-idle" id="st-row-${s.id}">
-        <span class="st-icon st-idle" style="font-size:16px">${s.icon}</span>
+        <span class="st-icon">${_statusIcons.idle}</span>
         <span class="st-label">${_esc(s.label)}</span>
         <span class="st-status-text"></span>
       </div>`;
@@ -69,8 +103,8 @@ function _buildModal() {
   _overlay.innerHTML = `
     <div class="st-modal">
       <div class="st-modal-header">
-        <span class="st-modal-title"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3"/><path d="M10 1v2M10 17v2M1 10h2M17 10h2M3.93 3.93l1.41 1.41M14.66 14.66l1.41 1.41M3.93 16.07l1.41-1.41M14.66 5.34l1.41-1.41"/></svg> Background Services</span>
-        <button class="st-modal-close" id="stCloseBtn">✕</button>
+        <span class="st-modal-title"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${GEAR_PATHS}</svg> Background Services</span>
+        <button class="st-modal-close" id="stCloseBtn" title="Close"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
       </div>
       <div class="st-modal-body" id="stModalBody">${bodyHtml}</div>
       <div class="st-footer" id="stFooter">0 / ${_services.length} complete</div>
@@ -93,7 +127,9 @@ function _buildNavBtn() {
   btn.id = 'stNavBtn';
   btn.className = 'tool-btn';
   btn.title = 'Background Services';
-  btn.innerHTML = '<span class="st-nav-icon">⚙</span><span class="st-nav-badge" id="stNavBadge"></span>';
+  btn.innerHTML =
+    `<svg class="st-nav-icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${GEAR_PATHS}</svg>` +
+    '<span class="st-nav-badge" id="stNavBadge"></span>';
   btn.addEventListener('click', toggle);
   container.insertBefore(btn, container.firstChild);
   _navBtn = btn;
@@ -113,20 +149,6 @@ export function toggle() {
   if (state.open) close();
   else open();
 }
-
-function _statusIcon(status) {
-  if (status === 'running') return '<span class="st-spinner">↻</span>';
-  if (status === 'done')    return '<span class="st-done">✓</span>';
-  if (status === 'failed')  return '<span class="st-failed">✗</span>';
-  return '<span class="st-idle">○</span>';
-}
-
-const _statusIcons = {
-  running: '<svg class="st-spinner" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6" opacity="0.3"/><path d="M8 2a6 6 0 0 1 6 6" stroke-linecap="round"/></svg>',
-  done: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none"><circle cx="8" cy="8" r="6" fill="#3fb950"/><path d="M5 8l2 2 4-4" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  failed: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none"><circle cx="8" cy="8" r="6" fill="#f85149"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>',
-  idle: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none"><circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.5" opacity="0.4"/></svg>',
-};
 
 function _updateServiceRow(id) {
   const row = document.getElementById('st-row-' + id);
@@ -158,19 +180,14 @@ function _updateNavBtn() {
     const st = state.services[s.id]?.status || 'idle';
     counts[st]++;
   }
-  if (counts.running > 0) {
-    badge.className = 'st-nav-badge running';
-    badge.textContent = '↻';
-  } else if (counts.failed > 0) {
-    badge.className = 'st-nav-badge failed';
-    badge.textContent = '✗';
-  } else if (counts.done > 0) {
-    badge.className = 'st-nav-badge done';
-    badge.textContent = '✓';
-  } else {
-    badge.className = 'st-nav-badge';
-    badge.textContent = '';
-  }
+  let key = '';
+  if (counts.running > 0) key = 'running';
+  else if (counts.failed > 0) key = 'failed';
+  else if (counts.done > 0) key = 'done';
+
+  badge.className = key ? 'st-nav-badge ' + key : 'st-nav-badge';
+  badge.innerHTML = key ? _badgeIcons[key] : '';
+  _navBtn.dataset.state = key || 'idle';
 }
 
 function _updateSummary() {
