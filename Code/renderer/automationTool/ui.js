@@ -12,6 +12,16 @@ import {
   fmtDuration,
   timeAgo,
 } from './flow.js';
+import {
+  createBot,
+  botMood,
+  botColor,
+  agentLine,
+  agentStatusEl,
+  typingDots,
+  liveStamp,
+  startLiveTicker,
+} from './pixelBot.js';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -126,6 +136,7 @@ function renderAll() {
   renderChrome();
   if (state.view === 'tickets') renderList();
   else if (state.view === 'detail') renderDetail();
+  startLiveTicker(root);
 }
 
 function setView(view) {
@@ -228,14 +239,19 @@ function renderList() {
 
 function renderRow(ticket) {
   const { steps, current } = computeSteps(ticket);
+  const mood = botMood(ticket.state);
   const row = node('article', 'atk-row');
   row.dataset.category = categoryOf(ticket.state);
   row.dataset.ticketId = ticket.id;
+  row.dataset.mood = mood;
+  row.style.setProperty('--bot', botColor(ticket.id));
 
   const main = node('button', 'atk-row-main');
   main.type = 'button';
   const top = node('div', 'atk-row-top');
-  top.append(node('span', 'atk-row-title', ticket.title || ticket.repoName), pill(ticket));
+  const info = node('div', 'atk-row-info');
+  info.append(node('span', 'atk-row-title', ticket.title || ticket.repoName), agentStatusEl(ticket));
+  top.append(createBot(ticket.id, mood, 48), info, pill(ticket));
   const mini = node('div', 'atk-mini');
   for (const step of steps) {
     const seg = node('span', 'atk-mini-seg');
@@ -246,11 +262,11 @@ function renderRow(ticket) {
   const meta = node('div', 'atk-row-meta');
   const parts = [
     ticket.repoName,
-    'Step ' + (current + 1) + ' of ' + STEPS.length + ' · ' + STEPS[current].label,
+    'Step ' + (current + 1) + ' of ' + STEPS.length + ' \u00b7 ' + STEPS[current].label,
     'round ' + ticket.round,
     timeAgo(ticket.updatedAt),
   ].filter(Boolean);
-  meta.textContent = parts.join('  ·  ');
+  meta.textContent = parts.join('  \u00b7  ');
   main.append(top, mini, meta);
   if (ticket.state === 'awaiting_human_review') {
     const flag = node('div', 'atk-flag');
@@ -276,6 +292,9 @@ function renderRow(ticket) {
 function renderFlow(ticket, steps, selectedIndex) {
   const wrap = node('div', 'atk-flow');
   const track = node('ol', 'atk-steps');
+  const mood = botMood(ticket.state);
+  const currentIndex = steps.findIndex((step) => step.status !== 'done' && step.status !== 'pending');
+  const botIndex = currentIndex >= 0 ? currentIndex : steps.length - 1;
   steps.forEach((step, i) => {
     if (i > 0) {
       const link = node('li', 'atk-link');
@@ -302,14 +321,27 @@ function renderFlow(ticket, steps, selectedIndex) {
       tag.append(icon('user'), node('span', '', 'You'));
       head.appendChild(tag);
     }
+    if (i === botIndex) head.appendChild(createBot(ticket.id, mood, 30));
     card.appendChild(head);
     card.appendChild(node('span', 'atk-step-no', 'Step ' + (i + 1) + ' of ' + steps.length));
     card.appendChild(node('strong', 'atk-step-label', step.def.label));
     card.appendChild(node('span', 'atk-step-status', statusText(step)));
-    const foot = [];
-    if (step.duration > 0 || step.status === 'active') foot.push(fmtDuration(step.duration));
-    if (step.visits > 1) foot.push(step.visits + ' visits');
-    card.appendChild(node('span', 'atk-step-foot', foot.join(' · ') || ' '));
+
+    const foot = node('span', 'atk-step-foot');
+    const live = step.status === 'active' || step.status === 'waiting';
+    const lastWindow = step.windows[step.windows.length - 1];
+    if (live && lastWindow) {
+      const stamp = node('span', 'atk-step-live');
+      liveStamp(stamp, lastWindow[0], step.duration - Math.max(0, lastWindow[1] - lastWindow[0]), '');
+      foot.appendChild(stamp);
+      if (step.visits > 1) foot.appendChild(document.createTextNode(' \u00b7 ' + step.visits + ' visits'));
+    } else {
+      const parts = [];
+      if (step.duration > 0) parts.push(fmtDuration(step.duration));
+      if (step.visits > 1) parts.push(step.visits + ' visits');
+      foot.textContent = parts.join(' \u00b7 ') || ' ';
+    }
+    card.appendChild(foot);
     card.addEventListener('click', () => {
       state.selectedStep = i;
       renderDetail();
@@ -322,13 +354,24 @@ function renderFlow(ticket, steps, selectedIndex) {
 }
 
 function renderEntry(entry) {
+  const tags = {
+    state: 'state',
+    log: 'log',
+    outbound: 'sent',
+    reply: 'AI reply',
+    task: 'task',
+  };
+  const kind = safeKey(entry.kind || 'activity');
   const item = node('article', 'atk-entry');
-  item.dataset.kind = safeKey(entry.kind || 'activity');
+  item.dataset.kind = kind;
   const head = node('div', 'atk-entry-head');
   const title = entry.kind === 'state' && entry.from && entry.to
     ? stateLabel(entry.from) + ' -> ' + stateLabel(entry.to)
     : entry.title || entry.kind || 'Activity';
-  head.appendChild(node('strong', '', title));
+  const left = node('div', 'atk-entry-left');
+  left.appendChild(node('span', 'atk-entry-tag', tags[kind] || kind));
+  left.appendChild(node('strong', '', title));
+  head.appendChild(left);
   const at = Number(entry.at);
   if (Number.isFinite(at) && at > 0) {
     const time = node('time', 'atk-entry-time', new Date(at).toLocaleString());
@@ -345,7 +388,7 @@ function renderStepPanel(ticket, step, entries) {
   panel.dataset.status = step.status;
   const head = node('div', 'atk-step-panel-head');
   const title = node('div', 'atk-step-panel-title');
-  title.appendChild(node('h3', '', 'Step ' + (step.index + 1) + ' · ' + step.def.label));
+  title.appendChild(node('h3', '', 'Step ' + (step.index + 1) + ' \u00b7 ' + step.def.label));
   const chip = node('span', 'atk-status-chip', statusText(step));
   chip.dataset.status = step.status;
   title.appendChild(chip);
@@ -354,9 +397,29 @@ function renderStepPanel(ticket, step, entries) {
   if (step.enteredAt) facts.push('Started ' + new Date(step.enteredAt).toLocaleTimeString());
   if (step.duration > 0) facts.push('Took ' + fmtDuration(step.duration));
   if (step.visits > 1) facts.push(step.visits + ' visits across rounds');
-  if (facts.length) head.appendChild(node('span', 'atk-step-panel-facts', facts.join('  ·  ')));
+  facts.push(entries.length + ' event' + (entries.length === 1 ? '' : 's'));
+  head.appendChild(node('span', 'atk-step-panel-facts', facts.join('  \u00b7  ')));
   panel.appendChild(head);
   panel.appendChild(node('p', 'atk-step-desc', step.def.desc));
+
+  if (step.status === 'active' || step.status === 'waiting') {
+    const live = node('div', 'atk-live');
+    live.dataset.status = step.status;
+    const text = node('div', 'atk-live-text');
+    const line = node('div', 'atk-live-line');
+    line.appendChild(node('strong', '', agentLine(ticket)));
+    if (step.status === 'active') line.appendChild(typingDots());
+    text.appendChild(line);
+    const lastWindow = step.windows[step.windows.length - 1];
+    if (lastWindow) {
+      const sub = node('span', 'atk-live-sub');
+      liveStamp(sub, lastWindow[0], step.duration - Math.max(0, lastWindow[1] - lastWindow[0]), 'on this step for ');
+      text.appendChild(sub);
+    }
+    live.append(createBot(ticket.id, botMood(ticket.state), 40), text);
+    panel.appendChild(live);
+  }
+
   if (step.def.human && step.status === 'waiting') {
     const callout = node('div', 'atk-callout atk-callout--warn');
     callout.appendChild(node('strong', '', 'Human review needed'));
@@ -404,13 +467,21 @@ function renderDetail() {
     return;
   }
 
+  pane.style.setProperty('--bot', botColor(ticket.id));
   const { steps, current } = computeSteps(ticket);
   const selectedIndex = state.selectedStep === null ? current : Math.min(state.selectedStep, steps.length - 1);
 
   const header = node('div', 'atk-detail-head');
   header.dataset.category = categoryOf(ticket.state);
   const titleRow = node('div', 'atk-detail-title');
-  titleRow.append(node('h2', '', ticket.title || ticket.repoName || 'Automation ticket'), pill(ticket));
+  const idWrap = node('div', 'atk-detail-id');
+  const idText = node('div', 'atk-detail-idtext');
+  idText.append(
+    node('h2', '', ticket.title || ticket.repoName || 'Automation ticket'),
+    agentStatusEl(ticket),
+  );
+  idWrap.append(createBot(ticket.id, botMood(ticket.state), 64), idText);
+  titleRow.append(idWrap, pill(ticket));
   header.appendChild(titleRow);
   const chips = node('div', 'atk-meta');
   const metaItems = [
@@ -445,7 +516,7 @@ function renderDetail() {
   const flowHead = node('div', 'atk-flow-head');
   flowHead.appendChild(node('h3', '', 'Progress'));
   flowHead.appendChild(node('span', 'atk-flow-summary',
-    'Step ' + (current + 1) + ' of ' + steps.length + ' · ' + STEPS[current].label));
+    'Step ' + (current + 1) + ' of ' + steps.length + ' \u00b7 ' + STEPS[current].label));
   const legend = node('div', 'atk-legend');
   for (const [status, label] of [['done', 'Done'], ['active', 'Working'], ['waiting', 'Needs you'], ['failed', 'Failed'], ['pending', 'Pending']]) {
     const entry = node('span', 'atk-legend-item');
