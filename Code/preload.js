@@ -665,8 +665,9 @@ const automationTicketsBridge = {
     cancel: (ticketId) => ipcRenderer.invoke('automationTickets:cancel', ticketId),
     delete: (ticketId) => ipcRenderer.invoke('automationTickets:delete', ticketId),
     markReviewed: (ticketId) => ipcRenderer.invoke('automationTickets:markReviewed', ticketId),
+    sendFollowup: (ticketId, text) => ipcRenderer.invoke('automationTickets:sendFollowup', { ticketId, text }),
     revert: (ticketId, options) => ipcRenderer.invoke('automationTickets:revert', { ticketId, options }),
-    openFlowTool: (repoPath) => ipcRenderer.invoke('automationTickets:openFlowTool', repoPath),
+    openFlowTool: (repoPath, historyId) => ipcRenderer.invoke('automationTickets:openFlowTool', { repoPath, historyId }),
     onTicket: (callback) => {
       ipcRenderer.removeAllListeners('automation:ticket');
       ipcRenderer.on('automation:ticket', (_event, ticket) => callback(ticket));

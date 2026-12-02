@@ -192,7 +192,7 @@ if (!gotTheLock) {
       }, 800);
     };
 
-    registerAllIpc(startIndexerAndPrefetch, syncIndexer);
+    registerAllIpc(startIndexerAndPrefetch, syncIndexer, automationHandler);
 
     try {
       createTray();
@@ -283,7 +283,7 @@ if (!gotTheLock) {
 // Register all IPC modules
 // Staggered to free event loop for first paint + renderer init
 // ----------------------------
-function registerAllIpc(onRepoSelected, syncIndexer) {
+function registerAllIpc(onRepoSelected, syncIndexer, automationHandler) {
   const shared = { app, config, fileOps, docignoreUtils, codeOps, getMainWindow, onRepoSelected };
 
   const startupQueue = require('./ipc/startupQueue.js');
@@ -299,6 +299,7 @@ function registerAllIpc(onRepoSelected, syncIndexer) {
     app,
     config,
     getMainWindow,
+    automationHandler,
     send: (channel, payload) => {
       const win = getMainWindow();
       if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, payload);
