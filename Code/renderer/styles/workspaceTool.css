@@ -1388,3 +1388,92 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* ══ Project Board ══ */
+.workspace-nav-chip[data-goto="board"] svg { color: #f87171; }
+
+.ws-pboard .ws-kanban-col-body { min-height: 120px; }
+
+.ws-pboard-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  border: 1px dashed var(--border-default, rgba(255,255,255,0.12));
+  border-radius: 8px;
+}
+
+.ws-pboard-card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-default, rgba(255,255,255,0.12));
+  border-left: 3px solid var(--pb-color, var(--accent));
+  border-radius: 8px;
+  background: var(--bg-base, var(--bg-overlay));
+  transition: border-color 0.15s;
+}
+.ws-pboard-card:hover { border-color: var(--pb-color, var(--accent)); }
+
+.ws-pboard-card-top { display: flex; align-items: center; gap: 8px; }
+.ws-pboard-rank {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 11px; font-weight: 800;
+  color: var(--pb-color, var(--accent));
+  background: color-mix(in srgb, var(--pb-color, var(--accent)) 16%, transparent);
+}
+.ws-pboard-title {
+  flex: 1; min-width: 0;
+  font-size: 13px; font-weight: 700;
+  color: var(--text-primary);
+  cursor: pointer; word-break: break-word;
+}
+.ws-pboard-title:hover { color: var(--pb-color, var(--accent)); }
+
+.ws-pboard-move { display: flex; gap: 2px; flex-shrink: 0; }
+.ws-pboard-move-btn {
+  width: 22px; height: 22px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-default, rgba(255,255,255,0.12));
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ws-pboard-move-btn svg { width: 12px; height: 12px; display: block; }
+.ws-pboard-move-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--accent); }
+.ws-pboard-move-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+.ws-pboard-desc {
+  font-size: 12px; line-height: 1.45;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.ws-pboard-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; color: var(--text-muted);
+}
+.ws-pboard-meta span { display: inline-flex; align-items: center; gap: 5px; }
+.ws-pboard-meta svg { width: 13px; height: 13px; display: block; }
+
+.ws-pboard-note { width: 100%; box-sizing: border-box; font-size: 12px; padding: 5px 8px; }
+
+.ws-pboard-footer { display: flex; align-items: center; gap: 8px; }
+.ws-pboard-footer .ws-kanban-status-select { flex: 1; max-width: none; }
+.ws-pboard-open {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-default, rgba(255,255,255,0.12));
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px; font-weight: 600;
+  font-family: inherit; cursor: pointer;
+}
+.ws-pboard-open svg { width: 12px; height: 12px; display: block; }
+.ws-pboard-open:hover { color: var(--text-primary); border-color: var(--accent); }
