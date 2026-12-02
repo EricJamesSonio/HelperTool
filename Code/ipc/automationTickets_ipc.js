@@ -1,14 +1,15 @@
 'use strict';
 
 const { ipcMain } = require('electron');
+const crypto = require('crypto');
 const bridgeClient = require('../utils/bridgeClient');
 const flowHistory = require('../utils/flowHistory');
 const ticketStore = require('../utils/ticketStore');
 const { buildAutomationPrompt } = require('../utils/automationPrompt');
 
-const TERMINAL_TICKET_STATES = new Set(['done', 'failed', 'cancelled', 'awaiting_human_review']);
+const TERMINAL_TICKET_STATES = new Set(['done', 'failed', 'cancelled']);
 
-function register({ app, config, getMainWindow, send }) {
+function register({ app, config, getMainWindow, send, automationHandler }) {
   ticketStore.init(app);
   flowHistory.init(app);
   const publish = (ticketId) => {
@@ -109,12 +110,33 @@ function register({ app, config, getMainWindow, send }) {
     return { ok: true, deletedId: ticket.id };
   });
 
-  ipcMain.handle('automationTickets:markReviewed', (_event, ticketId) => {
+  const closeResearcherJob = async (ticket) => {
+    try {
+      await bridgeClient.post('/jobs/' + encodeURIComponent(ticket.id) + '/next', {
+        mode: 'stop',
+        commandId: crypto.randomBytes(16).toString('hex'),
+      });
+    } catch (err) {
+      ticketStore.log(ticket.id, 'warn', 'Could not close the AI conversation: ' + err.message);
+      publish(ticket.id);
+    }
+  };
+
+  ipcMain.handle('automationTickets:sendFollowup', async (_event, { ticketId, text } = {}) => {
+    if (!automationHandler || typeof automationHandler.sendFollowup !== 'function') {
+      return { ok: false, error: 'automation_followup_unavailable' };
+    }
+    return automationHandler.sendFollowup(ticketId, text);
+  });
+
+  ipcMain.handle('automationTickets:markReviewed', async (_event, ticketId) => {
     if (!ticketStore.markReviewed(ticketId)) return { ok: false, error: 'ticket_not_awaiting_review' };
+    const ticket = ticketStore.get(ticketId);
+    await closeResearcherJob(ticket);
     return { ok: true, ticket: publish(ticketId) };
   });
 
-  ipcMain.handle('automationTickets:revert', (_event, { ticketId, options } = {}) => {
+  ipcMain.handle('automationTickets:revert', async (_event, { ticketId, options } = {}) => {
     const ticket = ticketStore.get(ticketId);
     if (!ticket || !ticket.historyId) return { ok: false, error: 'ticket_has_no_history' };
     const result = flowHistory.revert(ticket.repoPath, ticket.historyId, options || {});
@@ -123,11 +145,18 @@ function register({ app, config, getMainWindow, send }) {
       return { ok: false, error: 'revert_failed', result };
     }
     ticketStore.markReverted(ticketId, ticket.historyId);
+    await closeResearcherJob(ticket);
     return { ok: true, ticket: publish(ticketId), result };
   });
 
-  ipcMain.handle('automationTickets:openFlowTool', (_event, repoPath) => {
-    if (typeof send === 'function') send('automation:openFlowTool', { repoPath });
+  ipcMain.handle('automationTickets:openFlowTool', (_event, payload) => {
+    const request = typeof payload === 'string' ? { repoPath: payload } : payload || {};
+    if (typeof send === 'function') {
+      send('automation:openFlowTool', {
+        repoPath: request.repoPath,
+        historyId: request.historyId,
+      });
+    }
     const win = typeof getMainWindow === 'function' ? getMainWindow() : null;
     if (win && !win.isDestroyed()) win.focus();
     return { ok: true };
