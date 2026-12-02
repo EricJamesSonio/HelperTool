@@ -84,6 +84,7 @@ import { openShortcutSetup, onShortcutSave, showConfirmDialog } from './shortcut
 import './ideMode/index.js';
 import './gitAccounts/index.js';
 import './repoDetails/index.js';
+import { setExtraShortcuts } from './shortcutExtras.js';
 
 
 
@@ -108,6 +109,7 @@ async function loadShortcutConfig() {
     if (!state.selectedRepoPath) {
       shortcutState.server = null;
       shortcutState.client = null;
+      setExtraShortcuts([]);
       updateShortcutButtons();
       return;
     }
@@ -115,9 +117,11 @@ async function loadShortcutConfig() {
       const cfg = await window.electronAPI.shortcutGetConfig(state.selectedRepoPath);
       shortcutState.server = cfg?.server ? { ...cfg.server, running: false } : null;
       shortcutState.client = cfg?.client ? { ...cfg.client, running: false } : null;
+      setExtraShortcuts(cfg?.extra);
     } catch {
       shortcutState.server = null;
       shortcutState.client = null;
+      setExtraShortcuts([]);
     }
     updateShortcutButtons();
   })();
