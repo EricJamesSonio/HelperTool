@@ -55,6 +55,11 @@ function init(app) {
       if (!Array.isArray(ticket.log)) ticket.log = [];
       if (!Array.isArray(ticket.timeline)) ticket.timeline = [];
       if (!Array.isArray(ticket.processedEventIds)) ticket.processedEventIds = [];
+      if (ticket.state === 'awaiting_next') {
+        const previous = ticket.events.slice().reverse()
+          .find((event) => event && typeof event.to === 'string' && event.to !== 'awaiting_next');
+        ticket.state = previous ? previous.to : 'llm_working';
+      }
     }
     const active = loaded.filter((ticket) => !TERMINAL_STATES.has(ticket.state));
     const terminal = loaded

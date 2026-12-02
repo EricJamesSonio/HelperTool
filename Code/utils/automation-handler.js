@@ -461,6 +461,7 @@ function createAutomationHandler(ctx) {
     }
     if (body.kind === 'state' || body.kind === 'created') {
       const state = body.to || body.state;
+      if (state === 'awaiting_next') return { ok: true, ignored: true };
       if (typeof state === 'string') {
         setState(ticket.id, state, eventNote(body), {
           round: Number.isFinite(body.round) ? body.round : ticket.round,
