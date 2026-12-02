@@ -789,6 +789,18 @@ async function _run(key, item) {
     return;
   }
   try {
+    if (key === 'automationTickets') {
+      const mod = await import('../automationTool/index.js');
+      if (mod.isOpen()) {
+        mod.close();
+        return;
+      }
+      _registry.closeAll();
+      const opening = mod.open();
+      _registry.register('automationTickets', mod.getPanel());
+      await opening;
+      return;
+    }
     await RUN[key]?.(item);
   } catch (err) {
     console.error('[Tools] ' + key + ':', err);
