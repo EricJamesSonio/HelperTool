@@ -4,6 +4,8 @@ const MAP_ONLY = ['shortcutModeBtn', 'globalSeederNavbarBtn'];
 
 const BOOK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="22" height="22"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>';
 
+const AUTO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="22" height="22"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9"/><path d="M6.4 8.2l4.4 7.6"/><path d="M17.6 8.2l-4.4 7.6"/></svg>';
+
 const SHORTCUT_ICON = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" width="22" height="22"><path d="M13 2L4 11h5l-2 7 9-9h-5l2-7z"/></svg>';
 
 const TOP_IDS = ['ideCsBtn', 'ideExtBtn', 'ideHistoryBtn', 'ideThemeBtn'];
@@ -14,6 +16,7 @@ let topGroup = null;
 let bottomGroup = null;
 let reqBtn = null;
 let reqMod = null;
+let autoBtn = null;
 let started = false;
 
 const homes = new Map();
@@ -40,6 +43,12 @@ function syncReq() {
   reqBtn.classList.toggle('on', !!reqMod.isOpen());
 }
 
+function syncAuto() {
+  if (!autoBtn) return;
+  const panel = document.getElementById('automationToolPanel');
+  autoBtn.classList.toggle('on', !!(panel && panel.classList.contains('open')));
+}
+
 async function toggleReq() {
   try {
     if (!reqMod) reqMod = await import('../reqLibrary.js');
@@ -55,6 +64,12 @@ async function toggleReq() {
   syncReq();
 }
 
+function toggleAuto() {
+  document.dispatchEvent(new CustomEvent('ide:close-search'));
+  document.dispatchEvent(new CustomEvent('automation:toggle'));
+  setTimeout(syncAuto, 250);
+}
+
 function makeReqBtn() {
   reqBtn = document.createElement('button');
   reqBtn.id = 'ideReqBtn';
@@ -64,6 +79,17 @@ function makeReqBtn() {
   reqBtn.setAttribute('aria-label', 'Requirements Library');
   reqBtn.innerHTML = BOOK_ICON;
   reqBtn.addEventListener('click', toggleReq);
+}
+
+function makeAutoBtn() {
+  autoBtn = document.createElement('button');
+  autoBtn.id = 'ideAutoBtn';
+  autoBtn.type = 'button';
+  autoBtn.className = 'tool-btn ide-ab-btn ide-auto-btn';
+  autoBtn.title = 'Automation tickets';
+  autoBtn.setAttribute('aria-label', 'Automation tickets');
+  autoBtn.innerHTML = AUTO_ICON;
+  autoBtn.addEventListener('click', toggleAuto);
 }
 
 function build() {
@@ -81,6 +107,7 @@ function build() {
   bottomGroup = document.createElement('div');
   bottomGroup.className = 'ide-ab-group ide-ab-bottom';
   makeReqBtn();
+  makeAutoBtn();
   bar.appendChild(topGroup);
   bar.appendChild(bottomGroup);
   body.insertBefore(bar, body.firstChild);
@@ -156,7 +183,7 @@ function topEls() {
 function bottomEls(targets) {
   const git = document.getElementById(GIT_ID);
   const doc = document.getElementById('editDocignoreBtn');
-  const keep = new Set([reqBtn, git, doc]);
+  const keep = new Set([reqBtn, autoBtn, git, doc]);
   const out = [];
   for (const el of Array.from(bottomGroup.children)) {
     if (!keep.has(el)) out.push(el);
@@ -164,6 +191,7 @@ function bottomEls(targets) {
   for (const el of targets) {
     if (!keep.has(el) && out.indexOf(el) === -1) out.push(el);
   }
+  out.push(autoBtn);
   out.push(reqBtn);
   if (doc) out.push(doc);
   if (git) out.push(git);
@@ -184,6 +212,7 @@ function ensure() {
   place(topEls(), topGroup);
   place(bottomEls(targets), bottomGroup);
   syncReq();
+  syncAuto();
 }
 
 function watchMode() {
