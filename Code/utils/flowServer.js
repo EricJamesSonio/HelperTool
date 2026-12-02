@@ -1,0 +1,106 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const bridgeToken = require('./bridge-token');
+
+const VERSION = '0.1.0';
+
+function json(res, code, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(code, {
+    'content-type': 'application/json',
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+  });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 5 * 1024 * 1024) {
+        reject(new Error('body_too_large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch (err) {
+        reject(new Error('invalid_json'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function createFlowServer(ctx) {
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      
+      if (req.method === 'GET' && url.pathname === '/health') {
+        return json(res, 200, { ok: true, version: VERSION, bridge: 'helper/v1' });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/event') {
+        const body = await readBody(req);
+        if (body.kind === 'reply' && ctx.onReply) {
+          ctx.onReply(body).catch(err => console.error('[flowServer] onReply error', err));
+        }
+        return json(res, 200, { ok: true });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/read-files') {
+        const body = await readBody(req);
+        const { repoPath, paths } = body;
+        const files = [];
+        for (const p of paths) {
+          try {
+            const abs = path.resolve(repoPath, p);
+            if (abs.startsWith(path.resolve(repoPath))) {
+              const content = fs.readFileSync(abs, 'utf8');
+              files.push({ path: p, content });
+            }
+          } catch (err) {
+            console.error('[flowServer] failed to read', p, err.message);
+          }
+        }
+        return json(res, 200, { files });
+      }
+
+      return json(res, 404, { error: 'not_found' });
+    } catch (err) {
+      return json(res, 500, { error: err.message });
+    }
+  });
+
+  return {
+    listen: (port) => new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => {
+        const actualPort = server.address().port;
+        try {
+          bridgeToken.publish({ role: 'helper', port: actualPort });
+        } catch (err) {
+          console.error('[flowServer] failed to publish port', err);
+        }
+        resolve(actualPort);
+      });
+    }),
+    close: () => new Promise((resolve) => {
+      try { bridgeToken.unpublish('helper'); } catch (e) {}
+      server.close(resolve);
+    })
+  };
+}
+
+module.exports = { createFlowServer };
