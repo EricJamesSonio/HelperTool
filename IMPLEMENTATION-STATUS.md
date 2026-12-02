@@ -8,7 +8,7 @@ Plan: `PLAN-HELPER.md`
 | H2 TicketStore | Complete | Persistent lifecycle, filtering, logs, review/revert state, and pruning are implemented. |
 | H3 Processor extraction | Complete | Manual Flow Tool and automation share the `.mjs` processor. |
 | H4 Server routes | Complete | Events, bounded file/tree reads, safe writes, history, and renderer updates are implemented. |
-| H5 Reply follow-through | Complete | File/tree requests and code application are implemented; automation honors explicit repository-relative paths instead of rejecting them as smart-anchor ambiguity. Incomplete code blocks get a single browser resend attempt before a diagnostic failure. Assistant completion waits for human acknowledgement. |
+| H5 Reply follow-through | Complete | File/tree requests and code application are implemented; automation honors explicit repository-relative paths instead of rejecting them as smart-anchor ambiguity. Incomplete code blocks get a single browser resend attempt before a diagnostic failure. Short Claude progress updates stay in AI working and tell Researcher to continue polling without resending the prompt; repeated updates are bounded before format recovery. Assistant completion waits for human acknowledgement. |
 | H6 IPC | Complete | Ticket, account, repository, cancellation, review/revert, and renderer-event APIs are wired. |
 | H7 Automation panel | Complete | Repo/account selection, ticket state/logs, filters, and actions are implemented. Each ticket has a detail view with a timestamped timeline of prompts, browser replies, follow-up sends, state transitions, and error/review results. |
 | H8 Notifications and badge | Complete | Review/failure notifications and focus-to-ticket behavior are wired. |
