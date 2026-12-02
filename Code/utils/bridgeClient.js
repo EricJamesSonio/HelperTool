@@ -2,50 +2,76 @@
 const bridgeToken = require('./bridge-token');
 
 const DEFAULT_TIMEOUT_MS = 5000;
-const DEFAULT_RETRIES = 1;
+const DEFAULT_RETRIES = 3;
 const RETRY_DELAY_MS = 250;
 
-async function request(method, pathname, body) {
-  const port = bridgeToken.getPort('researcher');
-  if (!port) throw new Error('researcher tool is not reachable');
-  const base = 'http://127.0.0.1:' + port;
+function createClient(opts = {}) {
+  const getPort = opts.getPort || (() => bridgeToken.getPort('researcher'));
+  const getToken = opts.getToken || (() => bridgeToken.getToken());
+  const fetchImpl = opts.fetch || globalThis.fetch;
+  const timeoutMs = Number.isFinite(opts.timeoutMs) ? opts.timeoutMs : DEFAULT_TIMEOUT_MS;
+  const retries = Number.isInteger(opts.retries) ? opts.retries : DEFAULT_RETRIES;
+  const retryDelayMs = Number.isFinite(opts.retryDelayMs) ? opts.retryDelayMs : RETRY_DELAY_MS;
+  const sleep = opts.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 
-  let lastError;
-  for (let attempt = 0; attempt <= DEFAULT_RETRIES; attempt += 1) {
-    if (attempt) await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-    try {
-      const init = {
-        method,
-        headers: {
-          'content-type': 'application/json',
-          'x-local-token': bridgeToken.getToken(),
-        },
-        signal: controller.signal,
-      };
-      if (body !== undefined) init.body = JSON.stringify(body);
-      const res = await fetch(base + pathname, init);
-      const text = await res.text();
-      let data = null;
-      if (text) {
-        try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  async function request(method, pathname, body) {
+    let lastError = new Error('researcher tool is not reachable');
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      if (attempt) await sleep(retryDelayMs * attempt);
+      const port = getPort();
+      if (!port) {
+        lastError = new Error('researcher tool is not reachable');
+        continue;
       }
-      if (!res.ok) throw new Error(method + ' ' + pathname + ' -> ' + res.status);
-      return data === null ? {} : data;
-    } catch (err) {
-      lastError = controller.signal.aborted
-        ? new Error(method + ' ' + pathname + ' timed out')
-        : err;
-      if (err && Number.isInteger(err.status) && err.status < 500) throw err;
-    } finally {
-      clearTimeout(timer);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const init = {
+          method,
+          headers: {
+            'content-type': 'application/json',
+            'x-local-token': getToken(),
+          },
+          signal: controller.signal,
+        };
+        if (body !== undefined) init.body = JSON.stringify(body);
+        const res = await fetchImpl('http://127.0.0.1:' + port + pathname, init);
+        const text = await res.text();
+        let data = null;
+        if (text) {
+          try { data = JSON.parse(text); } catch { data = { raw: text }; }
+        }
+        if (!res.ok) {
+          const error = new Error(method + ' ' + pathname + ' -> ' + res.status);
+          error.status = res.status;
+          error.body = data;
+          if (res.status !== 408 && res.status !== 425 && res.status !== 429 && res.status < 500) {
+            throw error;
+          }
+          lastError = error;
+          continue;
+        }
+        return data === null ? {} : data;
+      } catch (err) {
+        if (Number.isInteger(err && err.status)
+          && err.status !== 408 && err.status !== 425 && err.status !== 429 && err.status < 500) {
+          throw err;
+        }
+        lastError = controller.signal.aborted
+          ? new Error(method + ' ' + pathname + ' timed out')
+          : err;
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    throw lastError;
   }
-  throw lastError;
+
+  return {
+    request,
+    get: (pathname) => request('GET', pathname),
+    post: (pathname, body) => request('POST', pathname, body === undefined ? {} : body),
+  };
 }
 
-module.exports = {
-  get: (pathname) => request('GET', pathname),
-  post: (pathname, body) => request('POST', pathname, body === undefined ? {} : body),
-};
+module.exports = Object.assign({ createClient }, createClient());

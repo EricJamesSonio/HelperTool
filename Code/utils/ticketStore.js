@@ -54,6 +54,7 @@ function init(app) {
       if (!Array.isArray(ticket.events)) ticket.events = [];
       if (!Array.isArray(ticket.log)) ticket.log = [];
       if (!Array.isArray(ticket.timeline)) ticket.timeline = [];
+      if (!Array.isArray(ticket.processedEventIds)) ticket.processedEventIds = [];
     }
     const active = loaded.filter((ticket) => !TERMINAL_STATES.has(ticket.state));
     const terminal = loaded
@@ -102,6 +103,7 @@ function create(input = {}) {
     events: [],
     log: [],
     timeline: [],
+    processedEventIds: [],
     reviewAcked: false,
     error: '',
   };
@@ -177,6 +179,20 @@ function addTimeline(id, event = {}) {
   return snapshot(item);
 }
 
+function recordProcessedEvent(id, eventId) {
+  requireInit();
+  const ticket = tickets.find((item) => item.id === id);
+  if (!ticket || typeof eventId !== 'string' || !eventId) return false;
+  if (!Array.isArray(ticket.processedEventIds)) ticket.processedEventIds = [];
+  if (ticket.processedEventIds.includes(eventId)) return false;
+  ticket.processedEventIds.push(eventId);
+  if (ticket.processedEventIds.length > 1000) {
+    ticket.processedEventIds.splice(0, ticket.processedEventIds.length - 1000);
+  }
+  persist();
+  return true;
+}
+
 function remove(id) {
   requireInit();
   const before = tickets.length;
@@ -200,5 +216,5 @@ function markReverted(id, historyId) {
 }
 
 module.exports = {
-  init, create, get, list, update, transition, log, addTimeline, remove, markReviewed, markReverted,
+  init, create, get, list, update, transition, log, addTimeline, recordProcessedEvent, remove, markReviewed, markReverted,
 };

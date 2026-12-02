@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const fileSeeder = require('./fileSeeder');
 const flowHistory = require('./flowHistory');
 const ticketStore = require('./ticketStore');
@@ -10,6 +11,7 @@ const bridgeClient = require('./bridgeClient');
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_SEND_BYTES = 1800 * 1024;
 const MAX_PROGRESS_REPLIES = 3;
+const MAX_REVIEW_FOLLOWUP_CHARS = 100000;
 const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
 let processorPromise;
 
@@ -60,6 +62,7 @@ function createAutomationHandler(ctx) {
   const send = typeof ctx.send === 'function' ? ctx.send : () => {};
   const onTransition = typeof ctx.onTransition === 'function' ? ctx.onTransition : () => {};
   const docignore = ctx.docignoreUtils;
+  const inFlightEvents = new Map();
 
   function publish(ticketId) {
     const ticket = store.get(ticketId);
@@ -81,7 +84,8 @@ function createAutomationHandler(ctx) {
   }
 
   async function sendNext(ticket, payload) {
-    const result = await client.post('/jobs/' + encodeURIComponent(ticket.id) + '/next', payload);
+    const command = Object.assign({}, payload, { commandId: crypto.randomBytes(16).toString('hex') });
+    const result = await client.post('/jobs/' + encodeURIComponent(ticket.id) + '/next', command);
     if (!result || result.ok !== true) throw new Error('researcher_next_failed');
     let title = 'Follow-up sent to browser';
     let text = '';
@@ -100,10 +104,43 @@ function createAutomationHandler(ctx) {
     } else if (payload.mode === 'continue_waiting') {
       title = 'Waiting for Claude to finish its response';
       text = 'Researcher will keep monitoring this conversation without resending the prompt.';
+    } else if (payload.mode === 'hold_for_review') {
+      title = 'Conversation held for human review';
+      text = 'The current AI conversation remains open for a follow-up prompt.';
+    } else if (payload.mode === 'send_followup') {
+      title = 'Human-review follow-up sent to browser';
+      text = payload.text || '';
     }
     if (typeof store.addTimeline === 'function') {
       store.addTimeline(ticket.id, { kind: 'outbound', title, text });
       publish(ticket.id);
+    }
+  }
+
+  async function sendFollowup(ticketId, text) {
+    const ticket = store.get(ticketId);
+    if (!ticket) return { ok: false, error: 'ticket_not_found' };
+    if (ticket.state !== 'awaiting_human_review') {
+      return { ok: false, error: 'ticket_not_awaiting_review' };
+    }
+    const prompt = String(text || '').trim();
+    if (!prompt) return { ok: false, error: 'followup_prompt_required' };
+    if (prompt.length > MAX_REVIEW_FOLLOWUP_CHARS) {
+      return { ok: false, error: 'followup_prompt_too_long' };
+    }
+    try {
+      await sendNext(ticket, { mode: 'send_followup', text: prompt });
+      if (typeof store.addTimeline === 'function') {
+        store.addTimeline(ticket.id, {
+          kind: 'task',
+          title: 'Human-review follow-up',
+          text: prompt,
+        });
+      }
+      setState(ticket.id, 'prompting', 'follow-up prompt sent in the current AI conversation');
+      return { ok: true, ticket: publish(ticket.id) };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : 'followup_send_failed' };
     }
   }
 
@@ -309,14 +346,14 @@ function createAutomationHandler(ctx) {
           ? 'Skipped: ' + applied.failed.map((file) => file.path + ' (' + file.reason + ')').join('; ')
           : '',
       ].filter(Boolean).join(' '));
-      await sendNext(ticket, { mode: 'stop' });
+      await sendNext(ticket, { mode: applied.applied.length ? 'hold_for_review' : 'stop' });
       return;
     }
     if (result.kind === 'human_review' || result.kind === 'done_ready_review') {
       setState(ticket.id, 'awaiting_human_review', result.kind, { reviewAcked: false });
       for (const line of result.lines || []) store.log(ticket.id, 'info', line);
       publish(ticket.id);
-      await sendNext(ticket, { mode: 'stop' });
+      await sendNext(ticket, { mode: 'hold_for_review' });
       return;
     }
     const progressReplyCount = Number(ticket.progressReplyCount) || 0;
@@ -343,12 +380,10 @@ function createAutomationHandler(ctx) {
     await sendNext(ticket, { mode: 'stop' });
   }
 
-  async function handleEvent(body) {
+  async function processEvent(body, ticket) {
     if (!body || typeof body.ticketId !== 'string' || typeof body.kind !== 'string') {
       throw new Error('invalid_event');
     }
-    const ticket = store.get(body.ticketId);
-    if (!ticket) throw new Error('ticket_not_found');
     if (TERMINAL_STATES.has(ticket.state) && body.kind !== 'stop_ack') {
       store.log(ticket.id, 'warn', 'Ignored event after terminal state: ' + body.kind);
       publish(ticket.id);
@@ -404,7 +439,32 @@ function createAutomationHandler(ctx) {
     return { ok: true, ignored: true };
   }
 
-  return { handleEvent, publish };
+  async function handleEvent(body) {
+    if (!body || typeof body.ticketId !== 'string' || typeof body.kind !== 'string') {
+      throw new Error('invalid_event');
+    }
+    const ticket = store.get(body.ticketId);
+    if (!ticket) throw new Error('ticket_not_found');
+    const eventId = typeof body.eventId === 'string' ? body.eventId : '';
+    if (eventId.length > 128) throw new Error('invalid_event_id');
+    if (eventId && Array.isArray(ticket.processedEventIds) && ticket.processedEventIds.includes(eventId)) {
+      return { ok: true, duplicate: true };
+    }
+    const key = eventId ? ticket.id + ':' + eventId : '';
+    if (key && inFlightEvents.has(key)) return inFlightEvents.get(key);
+    const processing = processEvent(body, ticket).then((result) => {
+      if (eventId && typeof store.recordProcessedEvent === 'function') {
+        store.recordProcessedEvent(ticket.id, eventId);
+      }
+      return result;
+    }).finally(() => {
+      if (key) inFlightEvents.delete(key);
+    });
+    if (key) inFlightEvents.set(key, processing);
+    return processing;
+  }
+
+  return { handleEvent, publish, sendFollowup };
 }
 
 module.exports = { createAutomationHandler };
