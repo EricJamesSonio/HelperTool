@@ -187,3 +187,19 @@ body.ide-mode.ide-sb-right .rl-overlay {
   overflow: visible;
   line-height: 1;
 }
+
+#ideActivityBar .ide-ab-group > button.ide-auto-btn {
+  color: var(--purple, #bc8cff) !important;
+  background: rgba(139, 92, 246, 0.18) !important;
+  border-radius: 8px !important;
+  box-shadow: inset 0 0 0 1px rgba(188, 140, 255, 0.42), 0 0 12px rgba(139, 92, 246, 0.24) !important;
+}
+
+#ideActivityBar .ide-ab-group > button.ide-auto-btn:hover {
+  color: #e4d4ff !important;
+  background: rgba(139, 92, 246, 0.3) !important;
+}
+
+#ideActivityBar .ide-ab-group > button.ide-auto-btn::before {
+  background: var(--purple, #bc8cff) !important;
+}
