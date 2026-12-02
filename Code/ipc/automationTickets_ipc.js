@@ -8,6 +8,30 @@ const ticketStore = require('../utils/ticketStore');
 const { buildAutomationPrompt } = require('../utils/automationPrompt');
 
 const TERMINAL_TICKET_STATES = new Set(['done', 'failed', 'cancelled']);
+const MAX_IMAGES = 5;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const jobsClient = bridgeClient.createClient({ timeoutMs: 60000, retries: 1 });
+
+function sanitizeImages(raw) {
+
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error('images_invalid');
+  if (raw.length > MAX_IMAGES) throw new Error('Up to ' + MAX_IMAGES + ' images per ticket.');
+  return raw.map((image, index) => {
+    if (!image || typeof image !== 'object') throw new Error('images_invalid');
+    const mimeType = String(image.mimeType || '');
+    if (!IMAGE_TYPES.has(mimeType)) throw new Error('Unsupported image type: ' + mimeType);
+    const dataBase64 = String(image.dataBase64 || '');
+    if (!dataBase64 || !BASE64_RE.test(dataBase64)) throw new Error('Image data is not valid.');
+    const padding = dataBase64.endsWith('==') ? 2 : dataBase64.endsWith('=') ? 1 : 0;
+    const size = Math.floor((dataBase64.length * 3) / 4) - padding;
+    if (size > MAX_IMAGE_BYTES) throw new Error('An image is larger than 8 MB.');
+    const name = String(image.name || 'image-' + (index + 1)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+    return { name, mimeType, size, dataBase64 };
+  });
+}
 
 function register({ app, config, getMainWindow, send, automationHandler }) {
   ticketStore.init(app);
@@ -24,6 +48,7 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
   }));
 
   ipcMain.handle('automationTickets:getAccounts', async () => {
+
     try {
       return { ok: true, accounts: await bridgeClient.get('/accounts') };
     } catch (err) {
@@ -47,16 +72,22 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
   ipcMain.handle('automationTickets:create', async (_event, input) => {
     let ticket;
     try {
-      ticket = ticketStore.create(input || {});
+      const images = sanitizeImages(input && input.images);
+      const ticketInput = Object.assign({}, input || {}, {
+        images: images.map(({ name, mimeType, size }) => ({ name, mimeType, size })),
+      });
+      ticket = ticketStore.create(ticketInput);
       ticketStore.transition(ticket.id, 'draft', 'queued', 'submitted');
       publish(ticket.id);
       const prompt = await buildAutomationPrompt(ticket);
-      const result = await bridgeClient.post('/jobs', {
+      const result = await jobsClient.post('/jobs', {
+
         ticketId: ticket.id,
         repoPath: ticket.repoPath,
         repoName: ticket.repoName,
         prompt,
         accountId: ticket.accountId,
+        images,
       });
       if (!result || result.ok !== true) {
         throw new Error((result && result.reason) || 'researcher_rejected_job');
@@ -64,7 +95,9 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
       ticketStore.addTimeline(ticket.id, {
         kind: 'outbound',
         title: 'Initial prompt sent to browser',
-        text: prompt,
+        text: images.length
+          ? prompt + '\n\n[Images sent: ' + images.map((image) => image.name).join(', ') + ']'
+          : prompt,
       });
       return { ok: true, ticket: publish(ticket.id) };
     } catch (err) {
@@ -80,6 +113,7 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
       return { ok: false, error: err.message, ticket: ticket ? ticketStore.get(ticket.id) : null };
     }
   });
+
 
   ipcMain.handle('automationTickets:cancel', async (_event, ticketId) => {
     const ticket = ticketStore.get(ticketId);
@@ -113,6 +147,7 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
   const closeResearcherJob = async (ticket) => {
     try {
       await bridgeClient.post('/jobs/' + encodeURIComponent(ticket.id) + '/next', {
+
         mode: 'stop',
         commandId: crypto.randomBytes(16).toString('hex'),
       });
@@ -145,6 +180,7 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
       return { ok: false, error: 'revert_failed', result };
     }
     ticketStore.markReverted(ticketId, ticket.historyId);
+
     await closeResearcherJob(ticket);
     return { ok: true, ticket: publish(ticketId), result };
   });
