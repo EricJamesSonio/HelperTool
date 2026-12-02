@@ -98,6 +98,7 @@ function create(input = {}) {
     appliedFiles: [],
     failedFiles: [],
     historyId: null,
+    conversationUrl: '',
     createdAt: now,
     updatedAt: now,
     events: [],

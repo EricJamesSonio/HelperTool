@@ -54,6 +54,17 @@ function eventNote(body) {
   return String(body.note || body.reason || body.state || body.kind || '').slice(0, 500);
 }
 
+function safeConversationUrl(value) {
+  if (typeof value !== 'string' || !value) return '';
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+    return url.origin + url.pathname.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
 function createAutomationHandler(ctx) {
   const store = ctx.ticketStore || ticketStore;
   const client = ctx.bridgeClient || bridgeClient;
@@ -85,6 +96,16 @@ function createAutomationHandler(ctx) {
     }
     if (detail === 'not_waiting') {
       return 'ResearcherTool is still processing this conversation. Wait for its reply, then retry the follow-up.';
+    }
+    if (detail === 'tab_missing') return 'The Researcher account tab used by this ticket is no longer available.';
+    if (detail === 'conversation_mismatch') {
+      return 'The selected Researcher tab is on a different chat than this ticket. Return to the ticket chat and retry.';
+    }
+    if (detail === 'conversation_not_found') {
+      return 'The selected Researcher tab is not showing an existing conversation for this ticket.';
+    }
+    if (detail === 'service_mismatch' || detail === 'service_url_mismatch') {
+      return 'The selected Researcher tab does not match the AI service used by this ticket.';
     }
     return detail
       ? 'Could not send follow-up: ' + detail
@@ -160,11 +181,16 @@ function createAutomationHandler(ctx) {
     }
     followupsInFlight.add(ticket.id);
     try {
-      const job = await client.get('/jobs/' + encodeURIComponent(ticket.id));
-      if (!job || job.awaitingHumanReview !== true) {
-        const jobState = job && job.state ? ' (Researcher state: ' + job.state + ')' : '';
-        throw new Error('ResearcherTool has not held this conversation for review' + jobState
-          + '. Restart ResearcherTool before retrying; this ticket may belong to an older run.');
+      const resume = await client.post('/jobs/' + encodeURIComponent(ticket.id) + '/resume', {
+        accountId: ticket.accountId,
+        serviceId: ticket.serviceId,
+        conversationUrl: ticket.conversationUrl || '',
+        round: ticket.round,
+      });
+      if (!resume || resume.ok !== true || !resume.job || resume.job.awaitingHumanReview !== true) {
+        const error = new Error('Researcher could not reattach to this ticket conversation');
+        error.body = resume;
+        throw error;
       }
       await sendNext(ticket, { mode: 'send_followup', text: prompt });
       if (typeof store.addTimeline === 'function') {
@@ -447,7 +473,10 @@ function createAutomationHandler(ctx) {
     }
     if (body.kind === 'reply') {
       if (typeof body.text !== 'string') throw new Error('reply_text_required');
-      store.update(ticket.id, { round: Number.isFinite(body.round) ? body.round : ticket.round });
+      const replyPatch = { round: Number.isFinite(body.round) ? body.round : ticket.round };
+      const conversationUrl = safeConversationUrl(body.conversationUrl);
+      if (conversationUrl) replyPatch.conversationUrl = conversationUrl;
+      store.update(ticket.id, replyPatch);
       if (typeof store.addTimeline === 'function') {
         store.addTimeline(ticket.id, {
           kind: 'reply',
