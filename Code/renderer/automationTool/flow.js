@@ -23,6 +23,7 @@ export function stateLabel(stateName) {
 export function categoryOf(stateName) {
   if (stateName === 'awaiting_human_review') return 'review';
   if (stateName === 'done') return 'done';
+  if (stateName === 'awaiting_next') return 'active';
   if (stateName === 'failed' || stateName === 'cancelled'
     || (stepIndexOf(stateName) < 0 && !TERMINAL.has(stateName))) return 'failed';
   return 'active';
@@ -77,49 +78,60 @@ function segmentsOf(ticket) {
 
 export function computeSteps(ticket) {
   const segments = segmentsOf(ticket);
-  const steps = STEPS.map((def, index) => ({
-    def,
-    index,
-    status: 'pending',
-    visits: 0,
-    duration: 0,
-    enteredAt: 0,
-    note: '',
-    windows: [],
-  }));
+  const steps = [];
   for (const segment of segments) {
-    const index = stepIndexOf(segment.state);
-    if (index < 0) continue;
-    const step = steps[index];
-    step.visits += 1;
-    step.duration += Math.max(0, segment.end - segment.start);
-    if (!step.enteredAt) step.enteredAt = segment.start;
-    if (segment.note) step.note = segment.note;
-    step.windows.push([segment.start, segment.end]);
-  }
-  const stateName = ticket.state;
-  const knownState = stateName === 'done' || TERMINAL.has(stateName) || stepIndexOf(stateName) >= 0;
-  const ended = stateName === 'failed' || stateName === 'cancelled' || !knownState;
-  let current = stepIndexOf(stateName);
-  if (ended) {
-    current = -1;
-    for (let i = segments.length - 1; i >= 0; i -= 1) {
-      const index = stepIndexOf(segments[i].state);
-      if (index >= 0) {
-        current = index;
-        break;
-      }
+    const def = STEPS.find((item) => item.states.includes(segment.state));
+    if (!def) continue;
+    const previous = steps[steps.length - 1];
+    if (previous && previous.def.key === def.key) {
+      previous.duration += Math.max(0, segment.end - segment.start);
+      if (segment.note) previous.note = segment.note;
+      previous.windows.push([segment.start, segment.end]);
+    } else {
+      steps.push({
+        def,
+        index: steps.length,
+        status: 'pending',
+        visits: 1,
+        duration: Math.max(0, segment.end - segment.start),
+        enteredAt: segment.start,
+        note: segment.note || '',
+        windows: [[segment.start, segment.end]],
+      });
     }
-    if (current < 0) current = 0;
   }
-  for (const step of steps) {
+  let stateName = ticket.state;
+  if (stateName === 'awaiting_next') {
+    const previous = [...segments].reverse().find((segment) => stepIndexOf(segment.state) >= 0);
+    stateName = previous ? previous.state : 'llm_working';
+  }
+  if (!steps.length) {
+    steps.push({
+      def: STEPS[0],
+      index: 0,
+      status: 'pending',
+      visits: 0,
+      duration: 0,
+      enteredAt: 0,
+      note: '',
+      windows: [],
+    });
+  }
+  const ended = stateName === 'failed' || stateName === 'cancelled'
+    || (!TERMINAL.has(stateName) && stepIndexOf(stateName) < 0);
+  let current = -1;
+  for (let i = 0; i < steps.length; i += 1) {
+    if (steps[i].def.states.includes(stateName)) current = i;
+  }
+  if (current < 0) current = steps.length - 1;
+  steps.forEach((step, index) => {
     if (stateName === 'done') step.status = 'done';
-    else if (step.index < current || (step.visits > 0 && step.index > current)) step.status = 'done';
-    else if (step.index === current) {
+    else if (index < current) step.status = 'done';
+    else if (index === current) {
       if (ended) step.status = stateName === 'cancelled' ? 'cancelled' : 'failed';
       else step.status = step.def.human ? 'waiting' : 'active';
-    } else step.status = 'pending';
-  }
+    }
+  });
   return { steps, current, ended };
 }
 

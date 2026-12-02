@@ -2,7 +2,6 @@ import { state } from './state.js';
 import { automationTemplate } from './template.js';
 import { state as appState } from '../app_manager/appState.js';
 import {
-  STEPS,
   computeSteps,
   statusText,
   ticketTimeline,
@@ -456,7 +455,7 @@ function renderRow(ticket) {
   const meta = node('div', 'atk-row-meta');
   const parts = [
     ticket.repoName,
-    'Step ' + (current + 1) + ' of ' + STEPS.length + ' \u00b7 ' + STEPS[current].label,
+    'Step ' + (current + 1) + ' of ' + steps.length + ' \u00b7 ' + steps[current].def.label,
     'round ' + ticket.round,
     timeAgo(ticket.updatedAt),
   ].filter(Boolean);
@@ -762,7 +761,7 @@ function renderDetail() {
   const flowHead = node('div', 'atk-flow-head');
   flowHead.appendChild(node('h3', '', 'Progress'));
   flowHead.appendChild(node('span', 'atk-flow-summary',
-    'Step ' + (current + 1) + ' of ' + steps.length + ' \u00b7 ' + STEPS[current].label));
+    'Step ' + (current + 1) + ' of ' + steps.length + ' \u00b7 ' + steps[current].def.label));
   const legend = node('div', 'atk-legend');
   for (const [status, label] of [['done', 'Done'], ['active', 'Working'], ['waiting', 'Needs you'], ['failed', 'Failed'], ['pending', 'Pending']]) {
     const entry = node('span', 'atk-legend-item');
