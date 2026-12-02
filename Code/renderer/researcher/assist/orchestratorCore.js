@@ -13,7 +13,7 @@ import {
   buildFilesReply,
   buildFixReply,
   formatChars,
-} from './protocol.js';
+} from './protocol.mjs';
 import { resolveRequests } from './pathResolver.js';
 
 const WARN_REPLY_CHARS = 120000;
@@ -433,7 +433,9 @@ export function createOrchestrator(deps) {
     const onStep = opts.onStep || (() => {});
     const isCancelled = opts.isCancelled || (() => false);
 
-    const parsed = parseReply(text);
+    const parsed = Object.prototype.hasOwnProperty.call(opts, 'parsed')
+      ? opts.parsed
+      : parseReply(text);
     if (!parsed) {
       return makeResult({
         status: 'unknown',
