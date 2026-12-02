@@ -90,6 +90,7 @@ function create(input = {}) {
     state: 'draft',
     round: 0,
     formatRetryCount: 0,
+    progressReplyCount: 0,
     sentFiles: [],
     appliedFiles: [],
     failedFiles: [],

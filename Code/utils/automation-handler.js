@@ -9,8 +9,18 @@ const bridgeClient = require('./bridgeClient');
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_SEND_BYTES = 1800 * 1024;
+const MAX_PROGRESS_REPLIES = 3;
 const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
 let processorPromise;
+
+function isProgressReply(text) {
+  const value = String(text || '').trim();
+  if (!value || value.length > 500) return false;
+  if (/```|<<<START|<<<END|\^\|(?:output-results|send-file-contents|provide-codebase|human-review-needed|done-ready-review)\|\^/i.test(value)) {
+    return false;
+  }
+  return /^(?:thinking|planning|analy[sz]ing|reading|reviewing|checking|comparing|adding|updating|implementing|working|building|testing|investigating|looking|writing|preparing)\b/i.test(value);
+}
 
 function getProcessor() {
   if (!processorPromise) {
@@ -87,6 +97,9 @@ function createAutomationHandler(ctx) {
     } else if (payload.mode === 'send_retry') {
       title = 'Asked browser to resend complete code blocks';
       text = payload.text || '';
+    } else if (payload.mode === 'continue_waiting') {
+      title = 'Waiting for Claude to finish its response';
+      text = 'Researcher will keep monitoring this conversation without resending the prompt.';
     }
     if (typeof store.addTimeline === 'function') {
       store.addTimeline(ticket.id, { kind: 'outbound', title, text });
@@ -226,6 +239,9 @@ function createAutomationHandler(ctx) {
   async function handleReply(ticket, text) {
     const processor = await getProcessor();
     const result = processor.processAutomationText(ticket.repoPath, text);
+    if (result.kind !== 'unknown' && Number(ticket.progressReplyCount)) {
+      store.update(ticket.id, { progressReplyCount: 0 });
+    }
     if (result.kind === 'file_request') {
       const echoMatch = /^\s*repo=(.+?)\s*$/im.exec(text);
       let echoedRepo = echoMatch ? echoMatch[1].trim() : '';
@@ -301,6 +317,24 @@ function createAutomationHandler(ctx) {
       for (const line of result.lines || []) store.log(ticket.id, 'info', line);
       publish(ticket.id);
       await sendNext(ticket, { mode: 'stop' });
+      return;
+    }
+    const progressReplyCount = Number(ticket.progressReplyCount) || 0;
+    if (isProgressReply(text) && progressReplyCount < MAX_PROGRESS_REPLIES) {
+      const count = progressReplyCount + 1;
+      store.update(ticket.id, { progressReplyCount: count, error: '' });
+      store.addTimeline(ticket.id, {
+        kind: 'status',
+        title: 'Claude is still working',
+        text: String(text).trim(),
+      });
+      store.log(ticket.id, 'info', "Received an intermediate progress update; waiting for Claude's final response.");
+      publish(ticket.id);
+      await sendNext(ticket, { mode: 'continue_waiting' });
+      return;
+    }
+    if (isProgressReply(text)) {
+      await recoverMalformedOutput(ticket, 'Claude sent multiple progress updates without a final HelperTool response.');
       return;
     }
     setState(ticket.id, 'failed', 'unrecognized_reply', { error: 'unrecognized_reply' });
