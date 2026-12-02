@@ -32,6 +32,7 @@ function harness(ticketPatch = {}, overrides = {}) {
     processedEventIds: [],
   }, ticketPatch);
   const calls = [];
+  const requests = [];
   const store = {
     get: () => ticket,
     update: (_id, patch) => Object.assign(ticket, patch),
@@ -52,8 +53,14 @@ function harness(ticketPatch = {}, overrides = {}) {
   const handler = createAutomationHandler(Object.assign({
     ticketStore: store,
     bridgeClient: {
-      get: async () => ({ state: 'awaiting_next', awaitingHumanReview: true }),
-      post: async (_route, body) => { calls.push(body); return { ok: true }; },
+      post: async (route, body) => {
+        requests.push({ route, body });
+        if (route.endsWith('/resume')) {
+          return { ok: true, job: { state: 'awaiting_next', awaitingHumanReview: true } };
+        }
+        calls.push(body);
+        return { ok: true };
+      },
     },
     docignoreUtils: { getIgnoreRules: async () => [], isIgnored: () => false },
     fileOps: { getFolderTree: async () => [] },
@@ -79,7 +86,7 @@ function harness(ticketPatch = {}, overrides = {}) {
     },
     send: () => {},
   }, overrides));
-  return { handler, ticket, calls };
+  return { handler, ticket, calls, requests };
 }
 
 test('helper sends only repository-echo-matched file requests', async () => {
@@ -162,11 +169,13 @@ test('code changes use history and hold the researcher conversation for human re
   await handler.handleEvent({
     ticketId: ticket.id,
     kind: 'reply',
+    conversationUrl: 'https://claude.ai/chat/chat-123?source=helper',
     text: '^|output-results|^\n```text\nsrc/change.js\n<<<START\nconsole.log("done");\n<<<END\n```',
   });
   assert.equal(ticket.state, 'awaiting_human_review');
   assert.deepEqual(ticket.appliedFiles, ['src/change.js']);
   assert.equal(ticket.historyId, 'hist_1');
+  assert.equal(ticket.conversationUrl, 'https://claude.ai/chat/chat-123');
   assert.equal(calls[0].mode, 'hold_for_review');
   assert.ok(ticket.timeline.some((event) => event.kind === 'reply' && event.text.includes('<<<START')));
 });
@@ -298,13 +307,23 @@ test('assistant completion markers wait for a human review acknowledgement', asy
 });
 
 test('human-review follow-up is sent to the existing Researcher conversation', async () => {
-  const { handler, ticket, calls } = harness({ state: 'awaiting_human_review' });
+  const { handler, ticket, calls, requests } = harness({
+    state: 'awaiting_human_review',
+    accountId: 'researcher-tab-3',
+    serviceId: 'claude',
+    conversationUrl: 'https://claude.ai/chat/chat-123',
+    timeline: [{ at: 1, kind: 'reply', title: 'Earlier reply', text: 'Original changes.' }],
+  });
   const result = await handler.sendFollowup(ticket.id, 'Polish the feature and add an edge case.');
   assert.equal(result.ok, true);
   assert.equal(ticket.state, 'prompting');
   assert.equal(calls[0].mode, 'send_followup');
   assert.equal(calls[0].text, 'Polish the feature and add an edge case.');
   assert.ok(calls[0].commandId);
+  assert.equal(requests[0].route, '/jobs/tkt_test/resume');
+  assert.equal(requests[0].body.accountId, 'researcher-tab-3');
+  assert.equal(requests[0].body.conversationUrl, 'https://claude.ai/chat/chat-123');
+  assert.ok(ticket.timeline.some((event) => event.title === 'Earlier reply'));
   assert.ok(ticket.timeline.some((event) => event.title === 'Human-review follow-up'));
 });
 
@@ -312,8 +331,10 @@ test('concurrent human-review follow-up submissions send only one command', asyn
   let releasePost;
   const { handler, ticket, calls } = harness({ state: 'awaiting_human_review' }, {
     bridgeClient: {
-      get: async () => ({ state: 'awaiting_next', awaitingHumanReview: true }),
-      post: async (_route, body) => {
+      post: async (route, body) => {
+        if (route.endsWith('/resume')) {
+          return { ok: true, job: { state: 'awaiting_next', awaitingHumanReview: true } };
+        }
         calls.push(body);
         return new Promise((resolve) => {
           releasePost = resolve;
@@ -333,19 +354,24 @@ test('concurrent human-review follow-up submissions send only one command', asyn
 test('follow-up failure is recorded on the ticket with a useful Researcher state', async () => {
   const { handler, ticket, calls } = harness({ state: 'awaiting_human_review' }, {
     bridgeClient: {
-      get: async () => ({ state: 'done', awaitingHumanReview: false }),
-      post: async (_route, body) => {
-        calls.push(body);
+      post: async (route, body) => {
+        calls.push({ route, body });
+        if (route.endsWith('/resume')) {
+          const error = new Error('POST /resume -> 409');
+          error.body = { ok: false, reason: 'conversation_mismatch' };
+          throw error;
+        }
         return { ok: true };
       },
     },
   });
   const result = await handler.sendFollowup(ticket.id, 'Continue this task.');
   assert.equal(result.ok, false);
-  assert.match(result.error, /has not held this conversation.*Researcher state: done/);
+  assert.match(result.error, /different chat than this ticket/);
   assert.equal(ticket.state, 'awaiting_human_review');
   assert.equal(ticket.error, result.error);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].route, /\/resume$/);
 });
 
 test('duplicate delivery of a Researcher reply is processed only once', async () => {
