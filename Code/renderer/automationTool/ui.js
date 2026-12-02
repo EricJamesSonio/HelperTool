@@ -320,7 +320,11 @@ function renderFlow(ticket, steps, selectedIndex) {
     card.type = 'button';
     card.dataset.status = step.status;
     if (step.def.human) card.dataset.human = 'true';
-    card.setAttribute('aria-pressed', String(i === selectedIndex));
+    const expanded = i === selectedIndex;
+    card.setAttribute('aria-pressed', String(expanded));
+    card.setAttribute('aria-expanded', String(expanded));
+    card.setAttribute('aria-label', 'Step ' + (i + 1) + ': ' + step.def.label + ', '
+      + statusText(step) + '. ' + (expanded ? 'Hide' : 'View') + ' details.');
 
     const head = node('div', 'atk-step-head');
     const badge = node('span', 'atk-badge');
@@ -338,6 +342,7 @@ function renderFlow(ticket, steps, selectedIndex) {
     card.appendChild(node('span', 'atk-step-no', 'Step ' + (i + 1) + ' of ' + steps.length));
     card.appendChild(node('strong', 'atk-step-label', step.def.label));
     card.appendChild(node('span', 'atk-step-status', statusText(step)));
+    card.appendChild(node('span', 'atk-step-toggle', expanded ? 'Hide details' : 'View details'));
 
     const foot = node('span', 'atk-step-foot');
     const live = step.status === 'active' || step.status === 'waiting';
@@ -355,7 +360,7 @@ function renderFlow(ticket, steps, selectedIndex) {
     }
     card.appendChild(foot);
     card.addEventListener('click', () => {
-      state.selectedStep = i;
+      state.selectedStep = expanded ? -1 : i;
       renderDetail();
     });
     item.appendChild(card);
@@ -481,7 +486,9 @@ function renderDetail() {
 
   pane.style.setProperty('--bot', botColor(ticket.id));
   const { steps, current } = computeSteps(ticket);
-  const selectedIndex = state.selectedStep === null ? current : Math.min(state.selectedStep, steps.length - 1);
+  const selectedIndex = state.selectedStep === null
+    ? current
+    : Math.min(state.selectedStep, steps.length - 1);
 
   const header = node('div', 'atk-detail-head');
   header.dataset.category = categoryOf(ticket.state);
@@ -544,8 +551,10 @@ function renderDetail() {
   pane.appendChild(flowCard);
 
   const allEntries = ticketTimeline(ticket);
-  const step = steps[selectedIndex];
-  pane.appendChild(renderStepPanel(ticket, step, entriesForStep(allEntries, step)));
+  if (selectedIndex >= 0) {
+    const step = steps[selectedIndex];
+    pane.appendChild(renderStepPanel(ticket, step, entriesForStep(allEntries, step)));
+  }
 
   if (ticket.prompt) {
     const task = node('details', 'atk-card atk-task');
