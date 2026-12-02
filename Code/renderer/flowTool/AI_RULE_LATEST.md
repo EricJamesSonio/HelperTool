@@ -195,3 +195,9 @@ A box-drawing tree: the first line is the root folder with a trailing `/`, folde
 ### Placement
 
 Full files are anchored to the first path segment (the seeder searches the repo for a folder with that name, depth 6; dot-folders like .github are placed literally from the repo root). Start paths with a specific first segment. Existing files are overwritten. Legacy per-file fenced blocks still parse but must never be emitted.
+
+## Automation ticket context
+
+An automation prompt may begin with `<<<HELPER_JOB jobId=... repo=<encoded-repo-name>>>`. Treat this as ticket context and keep all requested work within that repository.
+
+When requesting files for a ticket, use the normal `^|send-file-contents|^` format. Inside its single `text` container, put the marker first, then `repo=<exact encoded-repo-name from the job header>` on its own line, then the requested repo-relative file paths. Do not change or decode the echoed value. The helper uses it to reject file requests for a different repository.

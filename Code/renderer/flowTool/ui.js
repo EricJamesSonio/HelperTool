@@ -1,6 +1,7 @@
 import { state as appState } from '../app_manager/appState.js';
 import { handleReply, getSession, resetSession } from '../researcher/assist/orchestrator.js';
-import { detectReply, PROTOCOL_PROMPT, PROTOCOL_TITLE } from '../researcher/assist/protocol.js';
+import { detectReply, PROTOCOL_PROMPT, PROTOCOL_TITLE } from '../researcher/assist/protocol.mjs';
+import { processText } from './processor.mjs';
 import { parseContentBlocks } from '../globalSeeder/parser.js';
 import { state, POLL_MS, loadAuto, saveAuto } from './state.js';
 import { guardAsync, GUARDS } from '../shared/guards.js';
@@ -457,7 +458,9 @@ async function run(text) {
   renderSteps([]);
   let result;
   try {
+    const processed = processText(appState.selectedRepoPath || '', text);
     result = await handleReply(text, {
+      parsed: processed.parsed,
       onStep: (steps) => {
         if (runId === state.runId) renderSteps(steps);
       },
