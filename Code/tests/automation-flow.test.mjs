@@ -7,7 +7,7 @@ const flowSource = await readFile(new URL('../renderer/automationTool/flow.js', 
 const flowModule = { exports: {} };
 const { code } = await transform(flowSource, { format: 'cjs' });
 new Function('module', 'exports', code)(flowModule, flowModule.exports);
-const { categoryOf, computeSteps, ticketTimeline } = flowModule.exports;
+const { categoryOf, computeSteps, entriesForStep, ticketTimeline } = flowModule.exports;
 
 test('unknown ticket states fail at the most recent known step instead of breaking rendering', () => {
   const result = computeSteps({
@@ -32,4 +32,33 @@ test('malformed event and log collections are treated as empty history', () => {
 
   assert.doesNotThrow(() => computeSteps(ticket));
   assert.deepEqual(ticketTimeline(ticket), []);
+});
+
+test('a follow-up keeps previous step visits complete and their timeline entries available', () => {
+  const ticket = {
+    state: 'llm_working',
+    round: 2,
+    createdAt: 100,
+    events: [
+      { at: 110, from: 'draft', to: 'queued' },
+      { at: 120, from: 'queued', to: 'waking' },
+      { at: 130, from: 'waking', to: 'prompting' },
+      { at: 140, from: 'prompting', to: 'llm_working' },
+      { at: 150, from: 'llm_working', to: 'awaiting_human_review' },
+      { at: 170, from: 'awaiting_human_review', to: 'prompting' },
+      { at: 180, from: 'prompting', to: 'llm_working' },
+    ],
+    timeline: [
+      { at: 160, kind: 'reply', title: 'First review reply', text: 'First round changes.' },
+      { at: 175, kind: 'task', title: 'Human-review follow-up', text: 'Polish the changes.' },
+    ],
+  };
+
+  const { steps } = computeSteps(ticket);
+  const review = steps.find((step) => step.def.key === 'review');
+  assert.equal(review.status, 'done');
+  assert.equal(review.visits, 1);
+  const history = ticketTimeline(ticket);
+  assert.ok(entriesForStep(history, review).some((entry) => entry.title === 'First review reply'));
+  assert.ok(history.some((entry) => entry.title === 'Human-review follow-up'));
 });
