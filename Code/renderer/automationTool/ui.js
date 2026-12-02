@@ -24,6 +24,7 @@ import {
 } from './pixelBot.js';
 import { openModal } from '../utils/uiModal.js';
 import { newTicketFormTemplate } from './template.js';
+import { onTicketEvent, setCount as setReviewCount } from './badge.js';
 
 let newTicketModal = null;
 
@@ -658,6 +659,23 @@ function renderDetail() {
     pane.appendChild(renderStepPanel(ticket, step, entriesForStep(allEntries, step)));
   }
 
+  const history = node('details', 'atk-card atk-history-card');
+  history.open = Number(ticket.round) > 1;
+  history.appendChild(node('summary', '', 'Full timeline across all rounds (' + allEntries.length + ' events)'));
+  let historyRendered = false;
+  const renderHistory = () => {
+    if (historyRendered) return;
+    historyRendered = true;
+    const entries = node('div', 'atk-entries');
+    for (const entry of allEntries) entries.appendChild(renderEntry(entry));
+    history.appendChild(entries);
+  };
+  history.addEventListener('toggle', () => {
+    if (history.open) renderHistory();
+  });
+  if (history.open) renderHistory();
+  pane.appendChild(history);
+
   if (ticket.prompt) {
     const task = node('details', 'atk-card atk-task');
     task.appendChild(node('summary', '', 'Task prompt'));
@@ -778,6 +796,7 @@ export async function refresh() {
     if (!repos.ok) throw new Error(repos.error || 'Could not load repositories');
     state.tickets = (tickets.tickets || []).filter((ticket) => !state.deleted.has(ticket.id));
     state.reviewCount = (reviews.tickets || []).filter((ticket) => !ticket.reviewAcked).length;
+    setReviewCount(state.reviewCount);
     state.repos = repos.repos || [];
     state.accounts = accounts.accounts || [];
     renderSelects();
@@ -791,7 +810,7 @@ export async function refresh() {
 function bindTicketEvents() {
   if (ticketListenerBound) return;
   ticketListenerBound = true;
-  api().onTicket((ticket) => {
+  onTicketEvent((ticket) => {
     if (!root || state.deleted.has(ticket.id)) return;
     const repoFilter = root.querySelector('[name="filterRepo"]').value;
     const matches = !repoFilter || ticket.repoPath === repoFilter;
@@ -803,6 +822,7 @@ function bindTicketEvents() {
     api().list({ state: 'awaiting_human_review' }).then((result) => {
       if (!result || !result.ok || !root) return;
       state.reviewCount = (result.tickets || []).filter((item) => !item.reviewAcked).length;
+      setReviewCount(state.reviewCount);
       renderAll();
     }).catch((err) => notice(err.message, true));
   });

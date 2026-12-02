@@ -114,7 +114,7 @@ export function computeSteps(ticket) {
   }
   for (const step of steps) {
     if (stateName === 'done') step.status = 'done';
-    else if (step.index < current) step.status = 'done';
+    else if (step.index < current || (step.visits > 0 && step.index > current)) step.status = 'done';
     else if (step.index === current) {
       if (ended) step.status = stateName === 'cancelled' ? 'cancelled' : 'failed';
       else step.status = step.def.human ? 'waiting' : 'active';
