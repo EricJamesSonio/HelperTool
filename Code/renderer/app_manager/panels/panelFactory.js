@@ -120,6 +120,16 @@ export function createAutomationPanel() {
   });
 }
 
+export function createAutomationTicketsPanel() {
+  return createPanel({
+    id: 'automationToolPanel',
+    className: 'automation-tool-panel',
+    title: 'Automation',
+    containerId: 'automationToolContainer',
+    closeBtnId: 'closeAutomationToolBtn',
+  });
+}
+
 export function createCodebaseChatPanel() {
   return createPanel({
     id:          'codebaseChatPanel',
