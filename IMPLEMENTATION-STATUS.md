@@ -7,8 +7,8 @@ Plan: `PLAN-HELPER.md`
 | H1 Server skeleton | Complete | Loopback server, health/repos routes, shared token, and client are wired. |
 | H2 TicketStore | Complete | Persistent lifecycle, filtering, logs, review/revert state, and pruning are implemented. |
 | H3 Processor extraction | Complete | Manual Flow Tool and automation share the `.mjs` processor. |
-| H4 Server routes | Complete | Events, bounded file/tree reads, safe writes, history, and renderer updates are implemented. Bridge commands have stable IDs for retries, and Researcher events are persisted/deduplicated to avoid duplicate application. |
-| H5 Reply follow-through | Complete | File/tree requests and code application are implemented; automation honors explicit repository-relative paths and surgical Flow Tool directives. Applied changes hold the same Researcher conversation for human review; follow-up prompts resume it without opening a new chat. Incomplete code blocks get one browser resend attempt before a diagnostic failure. Short Claude progress updates keep Researcher polling without resending the prompt; repeated updates are bounded before format recovery. |
+| H4 Server routes | Complete | Events, bounded file/tree reads, safe writes, history, and renderer updates are implemented. Bridge commands have stable IDs for retries, and Researcher events are persisted/deduplicated to avoid duplicate application. Permanent job-state errors return 4xx responses instead of being retried as transient server failures. |
+| H5 Reply follow-through | Complete | File/tree requests and code application are implemented; automation honors explicit repository-relative paths and surgical Flow Tool directives. Applied changes hold the same Researcher conversation for human review; follow-up checks that the Researcher job is still held before sending, and records actionable errors on the ticket. Incomplete code blocks get one browser resend attempt before a diagnostic failure. Short Claude progress updates keep Researcher polling without resending the prompt; repeated updates are bounded before format recovery. |
 | H6 IPC | Complete | Ticket, account, repository, cancellation, review/revert, same-chat follow-up, direct applied-history navigation, and renderer-event APIs are wired. |
 | H7 Automation panel | Complete | Repo/account selection, ticket state/logs, filters, and actions are implemented. Each ticket has a detail view with a timestamped timeline of prompts, browser replies, follow-up sends, state transitions, and error/review results. Human-review cards open the matching Flow Tool applied-history entry. Follow-up submission handles button clicks directly, shows send feedback, and blocks concurrent duplicate sends. Unknown legacy ticket states and malformed history collections no longer prevent cards from rendering. Ticket cards use consistent heights; timeline step cards are fixed-size and expandable. The Automation sidebar button and label use a visible purple accent. |
 | H8 Notifications and badge | Complete | Review/failure notifications and focus-to-ticket behavior are wired. |
@@ -26,7 +26,8 @@ Plan: `PLAN-HELPER.md`
 - [x] Browser-rendered output parsing and one-retry recovery tests.
 - [x] Focused cross-repository bridge tests for retries, duplicate command/event delivery, held review, and same-chat follow-up.
 - [x] `node --test` in ResearcherTool `code` (178 tests).
-- [x] HelperTool automation bridge, handler, and flow tests (25 tests).
+- [x] HelperTool automation bridge, handler, and flow tests (27 tests).
+- [ ] Live follow-up round-trip after restarting both apps; existing review tickets may refer to a Researcher job that has already closed.
 - [ ] Full `npm test`: currently exits non-zero because `tests/researcherAssist.test.mjs` imports the renderer's CommonJS-classified `orchestratorCore.js` as an ESM named export.
 - [ ] Manual Electron UI and notification/badge check.
 - [ ] Confirm the ticket view groups in-progress, review-needed, completed (human-acknowledged), and failed tickets correctly.
