@@ -184,4 +184,10 @@ const _closeAllBaseReq = PanelRegistry.prototype.closeAll;
 PanelRegistry.prototype.closeAll = function closeAllWithReqLibrary() {
   document.getElementById('rlPanel')?.classList.remove('open');
   return _closeAllBaseReq.apply(this, arguments);
+}
+const _closeAllBaseAutomation = PanelRegistry.prototype.closeAll;
+PanelRegistry.prototype.closeAll = function closeAllWithAutomationPanel() {
+  document.getElementById('automationToolPanel')?.classList.remove('open');
+  return _closeAllBaseAutomation.apply(this, arguments);
 };
+;
