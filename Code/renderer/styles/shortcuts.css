@@ -162,3 +162,124 @@
   display: flex;
   justify-content: flex-end;
 }
+/* ============================================================
+   NAVBAR SHORTCUT BUTTONS: color coded + custom per-repo buttons
+   Server = blue, Client = red, custom buttons set --sc inline.
+   ============================================================ */
+
+.navbar-section.right .shortcut-btn {
+  --sc: var(--text-muted);
+  --sc-dim: color-mix(in srgb, var(--sc) 14%, transparent);
+  --sc-border: color-mix(in srgb, var(--sc) 40%, transparent);
+  position: relative;
+}
+#serverBtn.shortcut-btn { --sc: var(--blue); }
+#clientBtn.shortcut-btn { --sc: var(--red); }
+
+.navbar-section.right .shortcut-btn:not(.shortcut-unconfigured) {
+  color: var(--sc) !important;
+  background: var(--sc-dim) !important;
+  border-color: var(--sc-border) !important;
+}
+.navbar-section.right .shortcut-btn:not(.shortcut-unconfigured):hover {
+  background: color-mix(in srgb, var(--sc) 26%, transparent) !important;
+  border-color: var(--sc) !important;
+}
+
+.navbar-section.right .shortcut-btn.shortcut-unconfigured {
+  color: var(--sc) !important;
+  border-style: dashed !important;
+  opacity: 0.5;
+}
+.navbar-section.right .shortcut-btn.shortcut-unconfigured:hover {
+  opacity: 0.85;
+}
+
+.navbar-section.right .shortcut-btn.shortcut-running {
+  box-shadow: 0 0 0 1px var(--sc), 0 0 10px color-mix(in srgb, var(--sc) 55%, transparent);
+}
+.navbar-section.right .shortcut-btn.shortcut-running::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sc);
+  animation: shortcut-run-pulse 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes shortcut-run-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.7); }
+}
+
+/* custom buttons: initials instead of an icon */
+.shortcut-extras { display: contents; }
+.navbar-section.right .shortcut-btn.shortcut-custom {
+  min-width: 36px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* the + button */
+.navbar-section.right .shortcut-add-btn {
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px dashed var(--border-default);
+}
+.navbar-section.right .shortcut-add-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+.navbar-section.right .shortcut-add-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* add / edit modal extras */
+.sc-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sc-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--c);
+  cursor: pointer;
+  transition: transform var(--ease), border-color var(--ease);
+}
+.sc-swatch:hover { transform: scale(1.12); }
+.sc-swatch.active {
+  border-color: var(--text-primary);
+  transform: scale(1.12);
+}
+.sc-color-input {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.shortcut-setup-footer .shortcut-setup-btn-delete {
+  margin-right: auto;
+  color: var(--red);
+  border-color: var(--red);
+  background: transparent;
+}
+.shortcut-setup-footer .shortcut-setup-btn-delete:hover {
+  background: var(--red-dim);
+}

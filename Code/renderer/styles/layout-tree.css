@@ -972,3 +972,75 @@
   0%   { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+/* ============================================================
+   ROOF MODE — TREE GUIDE LINES (vertical + branch + elbow)
+   Color comes from the PARENT folder's depth via --guide.
+   ============================================================ */
+
+#treeContainer.mode-list [data-depth-level="0"] > .children { --guide: var(--dl0-color); }
+#treeContainer.mode-list [data-depth-level="1"] > .children { --guide: var(--dl1-color); }
+#treeContainer.mode-list [data-depth-level="2"] > .children { --guide: var(--dl2-color); }
+#treeContainer.mode-list [data-depth-level="3"] > .children { --guide: var(--dl3-color); }
+#treeContainer.mode-list [data-depth-level="4"] > .children { --guide: var(--dl4-color); }
+#treeContainer.mode-list [data-depth-level="5"] > .children { --guide: var(--dl5-color, var(--text-muted)); }
+#treeContainer.mode-list [data-depth-level="6"] > .children { --guide: var(--dl6-color, var(--text-muted)); }
+#treeContainer.mode-list [data-depth-level="7"] > .children { --guide: var(--dl7-color, var(--text-muted)); }
+#treeContainer.mode-list [data-depth-level="8"] > .children { --guide: var(--dl8-color, var(--text-muted)); }
+#treeContainer.mode-list [data-depth-level="9"] > .children { --guide: var(--dl9-color, var(--text-muted)); }
+
+/* switch off the old faint line and the clipped branch */
+#treeContainer.mode-list .children::before { display: none; }
+#treeContainer.mode-list .children > .node-wrapper > .tree-node::after {
+  content: none;
+  display: none;
+}
+
+#treeContainer.mode-list .children > .node-wrapper {
+  position: relative;
+}
+
+/* horizontal branch into the row */
+#treeContainer.mode-list .children > .node-wrapper::before {
+  display: block;
+  content: '';
+  position: absolute;
+  left: -10px;
+  top: calc(5px + 0.75em);
+  width: calc(8px + var(--depth, 0) * 18px);
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 2px;
+  background: var(--guide, var(--text-faint));
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+/* vertical line segment for this row */
+#treeContainer.mode-list .children > .node-wrapper::after {
+  display: block;
+  content: '';
+  position: absolute;
+  left: -10px;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--guide, var(--text-faint));
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+/* last child: line stops at the branch, forming an elbow */
+#treeContainer.mode-list .children > .node-wrapper:last-child::after {
+  bottom: auto;
+  height: calc(7px + 0.75em);
+}
+
+/* hover a folder: light up the lines along its path */
+#treeContainer.mode-list .node-wrapper:hover > .children > .node-wrapper::before,
+#treeContainer.mode-list .node-wrapper:hover > .children > .node-wrapper::after {
+  opacity: 1;
+}
