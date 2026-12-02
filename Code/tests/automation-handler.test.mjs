@@ -305,6 +305,27 @@ test('human-review follow-up is sent to the existing Researcher conversation', a
   assert.ok(ticket.timeline.some((event) => event.title === 'Human-review follow-up'));
 });
 
+test('concurrent human-review follow-up submissions send only one command', async () => {
+  let releasePost;
+  const { handler, ticket, calls } = harness({ state: 'awaiting_human_review' }, {
+    bridgeClient: {
+      post: async (_route, body) => {
+        calls.push(body);
+        return new Promise((resolve) => {
+          releasePost = resolve;
+        });
+      },
+    },
+  });
+  const sending = handler.sendFollowup(ticket.id, 'Continue this task.');
+  await new Promise((resolve) => setImmediate(resolve));
+  const duplicate = await handler.sendFollowup(ticket.id, 'Continue this task.');
+  assert.deepEqual(duplicate, { ok: false, error: 'followup_already_sending' });
+  assert.equal(calls.length, 1);
+  releasePost({ ok: true });
+  assert.equal((await sending).ok, true);
+});
+
 test('duplicate delivery of a Researcher reply is processed only once', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-reply-idempotency-'));
   let applyCount = 0;

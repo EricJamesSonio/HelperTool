@@ -63,6 +63,7 @@ function createAutomationHandler(ctx) {
   const onTransition = typeof ctx.onTransition === 'function' ? ctx.onTransition : () => {};
   const docignore = ctx.docignoreUtils;
   const inFlightEvents = new Map();
+  const followupsInFlight = new Set();
 
   function publish(ticketId) {
     const ticket = store.get(ticketId);
@@ -123,11 +124,15 @@ function createAutomationHandler(ctx) {
     if (ticket.state !== 'awaiting_human_review') {
       return { ok: false, error: 'ticket_not_awaiting_review' };
     }
+    if (followupsInFlight.has(ticket.id)) {
+      return { ok: false, error: 'followup_already_sending' };
+    }
     const prompt = String(text || '').trim();
     if (!prompt) return { ok: false, error: 'followup_prompt_required' };
     if (prompt.length > MAX_REVIEW_FOLLOWUP_CHARS) {
       return { ok: false, error: 'followup_prompt_too_long' };
     }
+    followupsInFlight.add(ticket.id);
     try {
       await sendNext(ticket, { mode: 'send_followup', text: prompt });
       if (typeof store.addTimeline === 'function') {
@@ -141,6 +146,8 @@ function createAutomationHandler(ctx) {
       return { ok: true, ticket: publish(ticket.id) };
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : 'followup_send_failed' };
+    } finally {
+      followupsInFlight.delete(ticket.id);
     }
   }
 

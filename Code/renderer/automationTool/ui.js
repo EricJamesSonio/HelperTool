@@ -518,8 +518,10 @@ function renderStepPanel(ticket, step, entries) {
     const submit = node('button', 'atk-btn atk-btn--primary', 'Send follow-up');
     submit.type = 'submit';
     form.append(prompt, submit);
-    form.addEventListener('submit', async (event) => {
+    const sendFollowup = async (event) => {
       event.preventDefault();
+      event.stopPropagation();
+      if (submit.disabled) return;
       const text = prompt.value.trim();
       if (!text) {
         notice('Enter a follow-up prompt first.', true);
@@ -527,19 +529,23 @@ function renderStepPanel(ticket, step, entries) {
         return;
       }
       submit.disabled = true;
+      notice('Sending follow-up to the current AI conversation...');
       try {
         const result = await api().sendFollowup(ticket.id, text);
         if (!result || !result.ok) {
           throw new Error((result && result.error) || 'Could not send follow-up prompt');
         }
         prompt.value = '';
+        notice('Follow-up sent; waiting for the AI response.');
         await refresh();
       } catch (err) {
         notice(err.message, true);
       } finally {
         submit.disabled = false;
       }
-    });
+    };
+    submit.addEventListener('click', sendFollowup);
+    form.addEventListener('submit', sendFollowup);
     callout.appendChild(form);
     panel.appendChild(callout);
   }
