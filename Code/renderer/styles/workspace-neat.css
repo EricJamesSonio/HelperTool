@@ -286,7 +286,6 @@
   padding: 10px 12px;
   gap: 6px;
   border: 1px solid var(--border-default);
-  border-left: 2px solid var(--border-strong, var(--border-default));
   border-radius: 6px;
   background: var(--bg-base);
 }

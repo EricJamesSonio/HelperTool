@@ -683,7 +683,6 @@
 .ws-kanban-card {
   background: var(--bg-overlay);
   border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
-  border-left: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 10px; padding: 14px 16px;
   display: flex; flex-direction: column; gap: 8px; transition: all 0.15s; cursor: pointer;
 }
