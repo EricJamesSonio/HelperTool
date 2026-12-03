@@ -963,6 +963,7 @@ function _renderTabTickets(el) {
   TICKET_STATUSES.forEach(status => {
     const col = document.createElement('div');
     col.className = 'ws-kanban-col';
+    col.dataset.status = status;
     const colTickets = tickets.filter(t => t.status === status);
     col.innerHTML = `
       <div class="ws-kanban-col-header" style="border-top-color:${STATUS_COLORS[status]}">
@@ -977,6 +978,19 @@ function _renderTabTickets(el) {
   });
 
   el.appendChild(board);
+
+  const focusOrder = ['in-progress', 'review', 'pending'];
+  const focusStatus = focusOrder.find(s => tickets.some(t => t.status === s));
+  if (focusStatus) {
+    requestAnimationFrame(() => {
+      const target = board.querySelector(`.ws-kanban-col[data-status="${focusStatus}"]`);
+      if (!target) return;
+      const boardRect = board.getBoundingClientRect();
+      const colRect   = target.getBoundingClientRect();
+      const offset    = colRect.left - boardRect.left - (board.clientWidth - colRect.width) / 2;
+      board.scrollLeft += offset;
+    });
+  }
 }
 
 function _buildKanbanCard(ticket, workers, project) {
