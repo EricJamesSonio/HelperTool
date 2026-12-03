@@ -12,7 +12,7 @@ const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
-const jobsClient = bridgeClient.createClient({ timeoutMs: 60000, retries: 1 });
+const jobsClient = bridgeClient.createClient({ timeoutMs: 120000, retries: 1 });
 
 function sanitizeImages(raw) {
 
