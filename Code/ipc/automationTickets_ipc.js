@@ -14,6 +14,12 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const jobsClient = bridgeClient.createClient({ timeoutMs: 120000, retries: 1 });
 
+function lastUsedOf(project) {
+  if (!project || !project.lastUsed) return 0;
+  const time = new Date(project.lastUsed).getTime();
+  return Number.isFinite(time) ? time : 0;
+}
+
 function sanitizeImages(raw) {
 
   if (raw === undefined || raw === null) return [];
@@ -22,6 +28,7 @@ function sanitizeImages(raw) {
   return raw.map((image, index) => {
     if (!image || typeof image !== 'object') throw new Error('images_invalid');
     const mimeType = String(image.mimeType || '');
+
     if (!IMAGE_TYPES.has(mimeType)) throw new Error('Unsupported image type: ' + mimeType);
     const dataBase64 = String(image.dataBase64 || '');
     if (!dataBase64 || !BASE64_RE.test(dataBase64)) throw new Error('Image data is not valid.');
@@ -54,19 +61,20 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
     } catch (err) {
       return { ok: false, error: err.message };
     }
+
   });
 
   ipcMain.handle('automationTickets:getRepos', () => {
     const cfg = config.readConfig() || {};
     const projects = cfg.projects && typeof cfg.projects === 'object' ? cfg.projects : {};
-    return {
-      ok: true,
-      repos: Object.keys(projects).map((repoPath) => ({
-        path: repoPath,
-        name: require('path').basename(repoPath),
-        active: cfg.activeProject === repoPath,
-      })),
-    };
+    const repos = Object.keys(projects).map((repoPath) => ({
+      path: repoPath,
+      name: require('path').basename(repoPath),
+      active: cfg.activeProject === repoPath,
+      lastUsed: lastUsedOf(projects[repoPath]),
+    }));
+    repos.sort((a, b) => (b.lastUsed - a.lastUsed) || a.name.localeCompare(b.name));
+    return { ok: true, repos };
   });
 
   ipcMain.handle('automationTickets:create', async (_event, input) => {
@@ -86,6 +94,7 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
         repoPath: ticket.repoPath,
         repoName: ticket.repoName,
         prompt,
+
         accountId: ticket.accountId,
         images,
       });
@@ -118,6 +127,7 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
   ipcMain.handle('automationTickets:cancel', async (_event, ticketId) => {
     const ticket = ticketStore.get(ticketId);
     if (!ticket) return { ok: false, error: 'ticket_not_found' };
+
     try {
       const result = await bridgeClient.post('/jobs/' + encodeURIComponent(ticket.id) + '/cancel');
       if (!result || result.ok !== true) {
@@ -150,6 +160,7 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
 
         mode: 'stop',
         commandId: crypto.randomBytes(16).toString('hex'),
+
       });
     } catch (err) {
       ticketStore.log(ticket.id, 'warn', 'Could not close the AI conversation: ' + err.message);
@@ -182,6 +193,7 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
     ticketStore.markReverted(ticketId, ticket.historyId);
 
     await closeResearcherJob(ticket);
+
     return { ok: true, ticket: publish(ticketId), result };
   });
 
