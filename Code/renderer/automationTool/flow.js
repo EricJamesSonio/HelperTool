@@ -1,6 +1,7 @@
 export const STEPS = [
   { key: 'queued', label: 'Queued', states: ['draft', 'queued'], desc: 'The ticket was created and is waiting to start.' },
   { key: 'wake', label: 'Wake account', states: ['waking', 'ready'], desc: 'The selected AI account is being woken and prepared.' },
+  { key: 'images', label: 'Attach images', states: ['uploading_images'], desc: 'The selected images are being attached to the AI message.' },
   { key: 'prompt', label: 'Send prompt', states: ['prompting'], desc: 'The task prompt is being typed into the AI chat.' },
   { key: 'ai', label: 'AI working', states: ['llm_working'], desc: 'Claude is processing the task or a tool call; HelperTool waits for a complete response.' },
   { key: 'read', label: 'Read files', states: ['reading_files'], desc: 'The AI asked for files and HelperTool is reading them.' },
