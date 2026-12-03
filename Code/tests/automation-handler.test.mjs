@@ -222,6 +222,46 @@ test('unrecognized non-progress replies still fail rather than waiting forever',
   assert.equal(calls[0].mode, 'stop');
 });
 
+test('image-only clarification resends the task once without re-uploading its image', async () => {
+  const { handler, ticket, calls } = harness({
+    serviceId: 'claude',
+    images: [{ name: 'screenshot.png', mimeType: 'image/png', size: 1234 }],
+    prompt: 'Update the ticket card layout based on this screenshot.',
+  });
+  await handler.handleEvent({
+    ticketId: ticket.id,
+    kind: 'reply',
+    text: "I can see the screenshot, but there's no message with it, so I'm not sure what you'd like to know.",
+    round: 1,
+  });
+
+  assert.equal(ticket.state, 'prompting');
+  assert.equal(ticket.imagePromptRecoveryCount, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].mode, 'send_retry');
+  assert.match(calls[0].text, /Update the ticket card layout based on this screenshot\./);
+  assert.match(calls[0].text, /image is already attached earlier in this conversation/i);
+  assert.doesNotMatch(calls[0].text, /Attached image\(s\) sent with this message: screenshot\.png/);
+  assert.ok(ticket.timeline.some((event) => event.title === 'Resending task text without re-uploading the image'));
+});
+
+test('image-only clarification recovery is bounded to one resend', async () => {
+  const { handler, ticket, calls } = harness({
+    images: [{ name: 'screenshot.png', mimeType: 'image/png', size: 1234 }],
+    imagePromptRecoveryCount: 1,
+  });
+  await handler.handleEvent({
+    ticketId: ticket.id,
+    kind: 'reply',
+    text: "I can see the screenshot, but there's no message with it, so I'm not sure what you'd like to know.",
+    round: 2,
+  });
+
+  assert.equal(ticket.state, 'failed');
+  assert.equal(ticket.error, 'unrecognized_reply');
+  assert.equal(calls[0].mode, 'stop');
+});
+
 test('code changes use history and hold the researcher conversation for human review', async () => {
   const { handler, ticket, calls } = harness();
   await handler.handleEvent({
