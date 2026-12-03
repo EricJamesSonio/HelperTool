@@ -67,7 +67,9 @@ test('progress steps follow repeated AI file-request and context-send cycles', (
   const states = [
     ['draft', 'queued'],
     ['queued', 'waking'],
-    ['waking', 'prompting'],
+    ['waking', 'ready'],
+    ['ready', 'uploading_images'],
+    ['uploading_images', 'prompting'],
     ['prompting', 'llm_working'],
     ['llm_working', 'reading_files'],
     ['reading_files', 'sending_files'],
@@ -85,7 +87,7 @@ test('progress steps follow repeated AI file-request and context-send cycles', (
   });
 
   assert.deepEqual(result.steps.map((step) => step.def.key), [
-    'queued', 'wake', 'prompt', 'ai', 'read', 'send', 'ai',
+    'queued', 'wake', 'images', 'prompt', 'ai', 'read', 'send', 'ai',
     'read', 'send', 'ai', 'apply', 'review',
   ]);
   assert.equal(result.steps.filter((step) => step.def.key === 'ai').length, 3);

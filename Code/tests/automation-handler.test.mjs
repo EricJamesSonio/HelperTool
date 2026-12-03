@@ -125,6 +125,64 @@ test('mismatched repository echo fails without reading or sending files', async 
   }
 });
 
+test('an empty file request gets one correction attempt instead of failing immediately', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-empty-file-request-'));
+  try {
+    const { handler, ticket, calls } = harness({ repoPath: dir, repoName: 'HelperTool' });
+    await handler.handleEvent({
+      ticketId: ticket.id,
+      kind: 'reply',
+      text: '```text\n^|send-file-contents|^\nrepo=HelperTool\n```',
+    });
+    assert.equal(ticket.state, 'prompting');
+    assert.equal(ticket.error, '');
+    assert.equal(ticket.fileRequestRetryCount, 1);
+    assert.equal(calls[0].mode, 'send_retry');
+    assert.match(calls[0].text, /No repo-relative file paths were included/);
+    assert.match(calls[0].text, /repo=HelperTool/);
+    assert.ok(ticket.timeline.some((event) => event.title === 'Requested files unavailable'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('unreadable requested paths are included in the correction sent to the AI', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-missing-file-request-'));
+  try {
+    const { handler, ticket, calls } = harness({ repoPath: dir, repoName: 'HelperTool' });
+    await handler.handleEvent({
+      ticketId: ticket.id,
+      kind: 'reply',
+      text: '```text\n^|send-file-contents|^\nrepo=HelperTool\nsrc/missing.js\n```',
+    });
+    assert.equal(ticket.state, 'prompting');
+    assert.match(calls[0].text, /src\/missing\.js \(not_found\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('repeated empty file requests fail with a useful diagnostic and stop the job', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-empty-file-retry-'));
+  try {
+    const { handler, ticket, calls } = harness({
+      repoPath: dir,
+      repoName: 'HelperTool',
+      fileRequestRetryCount: 1,
+    });
+    await handler.handleEvent({
+      ticketId: ticket.id,
+      kind: 'reply',
+      text: '```text\n^|send-file-contents|^\nrepo=HelperTool\n```',
+    });
+    assert.equal(ticket.state, 'failed');
+    assert.match(ticket.error, /^no_readable_files: No repo-relative file paths/);
+    assert.equal(calls[0].mode, 'stop');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('Claude skill preamble with a provide-codebase marker is handled as a tree request', async () => {
   const { handler, ticket, calls } = harness();
   await handler.handleEvent({
