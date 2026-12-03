@@ -10,6 +10,7 @@ const bridgeClient = require('./bridgeClient');
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_SEND_BYTES = 1800 * 1024;
+const MAX_FILE_REQUEST_RETRIES = 1;
 const MAX_PROGRESS_REPLIES = 3;
 const MAX_REVIEW_FOLLOWUP_CHARS = 100000;
 const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
@@ -63,6 +64,13 @@ function safeConversationUrl(value) {
   } catch {
     return '';
   }
+}
+
+function unreadableFilesReason(requestedPaths, missing) {
+  if (!requestedPaths.length) return 'No repo-relative file paths were included in the request.';
+  const details = missing.slice(0, 8).map((item) => item.path + ' (' + item.reason + ')');
+  if (missing.length > details.length) details.push((missing.length - details.length) + ' more unavailable path(s)');
+  return details.length ? 'Unavailable requested files: ' + details.join(', ') : 'None of the requested files could be read.';
 }
 
 function createAutomationHandler(ctx) {
@@ -147,7 +155,7 @@ function createAutomationHandler(ctx) {
       title = 'Stop sent to browser';
       text = 'HelperTool asked Researcher to stop this job.';
     } else if (payload.mode === 'send_retry') {
-      title = 'Asked browser to resend complete code blocks';
+      title = payload.title || 'Asked browser to resend complete code blocks';
       text = payload.text || '';
     } else if (payload.mode === 'continue_waiting') {
       title = 'Waiting for Claude to finish its response';
@@ -363,13 +371,44 @@ function createAutomationHandler(ctx) {
       setState(ticket.id, 'reading_files', 'reading requested files');
       const { files, missing } = await readFiles(ticket, result.paths);
       if (!files.length) {
-        setState(ticket.id, 'failed', 'no_readable_files', { error: 'no_readable_files' });
+        const reason = unreadableFilesReason(result.paths, missing);
+        const failures = Number(ticket.fileRequestRetryCount) || 0;
+        if (failures < MAX_FILE_REQUEST_RETRIES) {
+          const repoEcho = encodeURIComponent(ticket.repoName);
+          const text = [
+            'I could not read the files from your previous request.',
+            reason,
+            'Please continue the same task. If you still need context, resend one valid ^|send-file-contents|^ request inside a ```text block, with repo=' + repoEcho + ' and full existing repo-relative file paths, one per line.',
+            'If you need to discover the repository structure, use ^|provide-codebase|^. If no more files are needed, continue with the normal output or review marker.',
+          ].join('\n');
+          store.update(ticket.id, { fileRequestRetryCount: failures + 1, error: '' });
+          store.log(ticket.id, 'warn', 'Could not read the requested files; asking the AI to correct its request. ' + reason);
+          if (typeof store.addTimeline === 'function') {
+            store.addTimeline(ticket.id, {
+              kind: 'status',
+              title: 'Requested files unavailable',
+              text: reason,
+            });
+          }
+          publish(ticket.id);
+          setState(ticket.id, 'prompting', 'asking the AI to correct its file request', { error: '' });
+          await sendNext(ticket, {
+            mode: 'send_retry',
+            text,
+            title: 'Asked AI to correct its file request',
+          });
+          return;
+        }
+        const failure = 'no_readable_files: ' + reason;
+        setState(ticket.id, 'failed', failure, { error: failure });
+        store.log(ticket.id, 'error', failure);
         await sendNext(ticket, { mode: 'stop' });
         return;
       }
       store.update(ticket.id, {
         sentFiles: ticket.sentFiles.concat(files.map((file) => file.path)),
         round: Number(ticket.round) || 0,
+        fileRequestRetryCount: 0,
       });
       store.log(ticket.id, 'info', 'Sent ' + files.length + ' requested file(s)'
         + (missing.length ? '; ' + missing.length + ' omitted' : ''));
