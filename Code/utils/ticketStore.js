@@ -108,6 +108,7 @@ function create(input = {}) {
     round: 0,
     formatRetryCount: 0,
     progressReplyCount: 0,
+    imagePromptRecoveryCount: 0,
     sentFiles: [],
     appliedFiles: [],
     failedFiles: [],

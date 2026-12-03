@@ -7,11 +7,13 @@ const fileSeeder = require('./fileSeeder');
 const flowHistory = require('./flowHistory');
 const ticketStore = require('./ticketStore');
 const bridgeClient = require('./bridgeClient');
+const { buildAutomationPrompt } = require('./automationPrompt');
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_SEND_BYTES = 1800 * 1024;
 const MAX_FILE_REQUEST_RETRIES = 1;
 const MAX_PROGRESS_REPLIES = 3;
+const MAX_IMAGE_PROMPT_RECOVERIES = 1;
 const MAX_REVIEW_FOLLOWUP_CHARS = 100000;
 const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
 let processorPromise;
@@ -23,6 +25,13 @@ function isProgressReply(text) {
     return false;
   }
   return /^(?:thinking|planning|analy[sz]ing|reading|reviewing|checking|comparing|adding|updating|implementing|working|building|testing|investigating|looking|writing|preparing)\b/i.test(value);
+}
+
+function isImageOnlyClarification(text) {
+  const value = String(text || '').slice(0, 2000);
+  return /\b(?:no|without)\s+(?:a\s+)?(?:task\s+)?(?:message|prompt|text|instructions?|request)\b/i.test(value)
+    && /\b(?:image|screenshot|picture|attachment)\b/i.test(value)
+    && /\b(?:not sure what|what would you like|what do you want|how can i help|need more context)\b/i.test(value);
 }
 
 function getProcessor() {
@@ -481,6 +490,34 @@ function createAutomationHandler(ctx) {
     }
     if (isProgressReply(text)) {
       await recoverMalformedOutput(ticket, 'Claude sent multiple progress updates without a final HelperTool response.');
+      return;
+    }
+    const imagePromptRecoveries = Number(ticket.imagePromptRecoveryCount) || 0;
+    if (result.kind === 'unknown'
+      && Array.isArray(ticket.images)
+      && ticket.images.length
+      && imagePromptRecoveries < MAX_IMAGE_PROMPT_RECOVERIES
+      && isImageOnlyClarification(text)) {
+      const prompt = await buildAutomationPrompt(Object.assign({}, ticket, { images: [] }));
+      const recoveryText = [
+        'The preceding turn delivered the image, but not the task instructions. The image is already attached earlier in this conversation; do not ask for it again or claim that no task was provided.',
+        'Continue the same HelperTool task using the task and response protocol below.',
+        prompt,
+      ].join('\n\n');
+      store.update(ticket.id, { imagePromptRecoveryCount: imagePromptRecoveries + 1, error: '' });
+      store.log(ticket.id, 'warn', 'The AI received the image without the task text; resending the task once in the existing conversation.');
+      store.addTimeline(ticket.id, {
+        kind: 'status',
+        title: 'Resending task text without re-uploading the image',
+        text: 'The AI indicated that the image arrived without the task instructions. The task is being resent in this conversation.',
+      });
+      publish(ticket.id);
+      setState(ticket.id, 'prompting', 'resending task text without re-uploading the image', { error: '' });
+      await sendNext(ticket, {
+        mode: 'send_retry',
+        text: recoveryText,
+        title: 'Resent task text without re-uploading the image',
+      });
       return;
     }
     setState(ticket.id, 'failed', 'unrecognized_reply', { error: 'unrecognized_reply' });
