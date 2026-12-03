@@ -203,3 +203,53 @@ body.ide-mode.ide-sb-right .rl-overlay {
 #ideActivityBar .ide-ab-group > button.ide-auto-btn::before {
   background: var(--purple, #bc8cff) !important;
 }
+
+/* Floating shortcut tiles (Server / Client / custom).
+   Inset from the rail edges so the highlight is never clipped. */
+#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom) {
+  width: 38px !important;
+  height: 38px !important;
+  margin: 3px 5px !important;
+  border-radius: 8px !important;
+  color: var(--sc) !important;
+  background: var(--sc-dim) !important;
+  border: 1px solid var(--sc-border) !important;
+  box-shadow: none !important;
+  overflow: visible;
+}
+
+#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom):hover {
+  color: var(--sc) !important;
+  background: color-mix(in srgb, var(--sc) 30%, transparent) !important;
+  border-color: var(--sc) !important;
+}
+
+#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom)::before {
+  display: none;
+}
+
+#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom).shortcut-unconfigured {
+  background: transparent !important;
+  border-style: dashed !important;
+  opacity: 0.65;
+}
+
+#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom).shortcut-unconfigured:hover {
+  opacity: 1;
+}
+
+#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom).shortcut-running {
+  color: var(--sc) !important;
+  background: color-mix(in srgb, var(--sc) 24%, transparent) !important;
+  border-color: var(--sc) !important;
+  box-shadow: inset 0 0 0 1px var(--sc), 0 0 6px color-mix(in srgb, var(--sc) 55%, transparent) !important;
+}
+
+#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom).shortcut-running::after {
+  top: 4px;
+  right: 4px;
+}
+
+#ideActivityBar .ide-ab-group > button.shortcut-btn.shortcut-custom {
+  font-size: 11px;
+}
