@@ -1,6 +1,23 @@
 import { listFunctions, saveFunction, removeFunction, newId, parseFolders } from './store.js';
+import { createBot, botColor } from '../../automationTool/pixelBot.js';
+import { state as wsState, loadAll, flushSave } from '../../workspace/workspaceStore.js';
+import {
+  BOARD_STATUSES,
+  BOARD_LABELS,
+  BOARD_COLORS,
+  getBoardProjects,
+  setProjectBoardStatus,
+} from '../../workspace/projectManager.js';
 
 const RUN_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg>';
+
+const BOARD_MOOD = {
+  focus: 'active',
+  next: 'idle',
+  backlog: 'idle',
+  hold: 'waiting',
+  done: 'done',
+};
 
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -15,6 +32,22 @@ export function createPanel(opts) {
   let busyId = '';
   let msg = '';
   let msgWarn = false;
+  let tab = 'functions';
+  let boardStatus = 'focus';
+  let boardToken = 0;
+
+  function tabsHtml() {
+    return '<div class="ide-hd-tabs">' +
+      '<button type="button" class="ide-hd-tab' + (tab === 'functions' ? ' active' : '') + '" data-act="tab" data-tab="functions">Functions</button>' +
+      '<button type="button" class="ide-hd-tab' + (tab === 'board' ? ' active' : '') + '" data-act="tab" data-tab="board">Project board</button>' +
+    '</div>';
+  }
+
+  function mountBots() {
+    el.querySelectorAll('.ide-hd-bot').forEach((slot) => {
+      slot.replaceChildren(createBot(slot.dataset.bot, slot.dataset.mood, 38));
+    });
+  }
 
   function renderList() {
     editing = null;
@@ -23,21 +56,93 @@ export function createPanel(opts) {
     for (const fn of fns) {
       const sub = fn.folders && fn.folders.length ? fn.folders.join(', ') : 'whole repo';
       const kind = fn.files === false ? 'Folders' : 'Structure';
-      rows += '<div class="ide-hd-row" data-id="' + esc(fn.id) + '">' +
-        '<button type="button" class="ide-hd-run" data-act="run" title="Run and copy to clipboard">' + (busyId === fn.id ? '...' : RUN_ICON) + '</button>' +
+      const busy = busyId === fn.id;
+      rows += '<div class="ide-hd-row" data-id="' + esc(fn.id) + '" style="--bot:' + botColor(fn.id) + '">' +
+        '<span class="ide-hd-bot" data-bot="' + esc(fn.id) + '" data-mood="' + (busy ? 'active' : 'idle') + '"></span>' +
         '<div class="ide-hd-info">' +
           '<div class="ide-hd-name">' + esc(fn.name) + '</div>' +
-          '<div class="ide-hd-sub">' + kind + ': ' + esc(sub) + '</div>' +
+          '<div class="ide-hd-agent">' + (busy ? 'Running...' : kind + ': ' + esc(sub)) + '</div>' +
         '</div>' +
+        '<button type="button" class="ide-hd-run" data-act="run" title="Run and copy to clipboard">' + (busy ? '...' : RUN_ICON) + '</button>' +
         '<button type="button" class="ide-hd-mini" data-act="edit">Edit</button>' +
         '<button type="button" class="ide-hd-mini del" data-act="del">Del</button>' +
       '</div>';
     }
     el.innerHTML =
-      '<div class="ide-hd-head">Functions</div>' +
+      tabsHtml() +
       '<div class="ide-hd-list">' + (rows || '<div class="ide-hd-empty">No functions yet.</div>') + '</div>' +
       '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
       '<div class="ide-hd-foot"><button type="button" class="ide-hd-add" data-act="new">+ New function</button></div>';
+    mountBots();
+  }
+
+  function boardCard(p, index, status) {
+    const tickets = wsState.tickets.filter((t) => t.projectId === p.id);
+    const done = tickets.filter((t) => t.status === 'complete').length;
+    const open = tickets.length - done;
+    const pct = tickets.length ? Math.round((done / tickets.length) * 100) : 0;
+    let moves = '';
+    for (const s of BOARD_STATUSES) {
+      if (s === status) continue;
+      moves += '<button type="button" class="ide-hd-mini ide-hd-move" data-act="move" data-status="' + s + '" style="--chip:' + BOARD_COLORS[s] + '">' + esc(BOARD_LABELS[s]) + '</button>';
+    }
+    return '<div class="ide-hd-card" data-id="' + esc(p.id) + '" style="--bot:' + botColor(p.id) + '">' +
+      '<div class="ide-hd-card-top">' +
+        '<span class="ide-hd-bot" data-bot="' + esc(p.id) + '" data-mood="' + BOARD_MOOD[status] + '"></span>' +
+        '<div class="ide-hd-info">' +
+          '<div class="ide-hd-name">#' + (index + 1) + ' ' + esc(p.title) + '</div>' +
+          '<div class="ide-hd-agent">' + esc(p.status || 'planning') + ' \u00b7 ' + open + ' open / ' + tickets.length + ' tickets</div>' +
+        '</div>' +
+        '<span class="ide-hd-pill" style="--chip:' + BOARD_COLORS[status] + '">' + esc(BOARD_LABELS[status]) + '</span>' +
+      '</div>' +
+      '<div class="ide-hd-bar"><div class="ide-hd-bar-fill" style="width:' + pct + '%"></div></div>' +
+      (p.boardNote ? '<div class="ide-hd-note">' + esc(p.boardNote) + '</div>' : '') +
+      '<div class="ide-hd-moves"><span class="ide-hd-moves-lbl">Move to</span>' + moves + '</div>' +
+    '</div>';
+  }
+
+  function renderBoardView() {
+    editing = null;
+    let chips = '';
+    for (const s of BOARD_STATUSES) {
+      const n = getBoardProjects(s).length;
+      chips += '<button type="button" class="ide-hd-chip' + (s === boardStatus ? ' on' : '') + '" data-act="chip" data-status="' + s + '" style="--chip:' + BOARD_COLORS[s] + '">' +
+        esc(BOARD_LABELS[s]) + '<span class="ide-hd-chip-count">' + n + '</span></button>';
+    }
+    const items = getBoardProjects(boardStatus);
+    let cards = '';
+    items.forEach((p, i) => {
+      cards += boardCard(p, i, boardStatus);
+    });
+    const empty = wsState.projects.length
+      ? 'Nothing in ' + BOARD_LABELS[boardStatus] + '.'
+      : 'No projects yet. Create one in the Workspace tool.';
+    el.innerHTML =
+      tabsHtml() +
+      '<div class="ide-hd-chips">' + chips + '</div>' +
+      '<div class="ide-hd-list">' + (cards || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
+      '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>';
+    mountBots();
+  }
+
+  async function renderBoard() {
+    editing = null;
+    const token = ++boardToken;
+    el.innerHTML = tabsHtml() + '<div class="ide-hd-list"><div class="ide-hd-empty">Loading board...</div></div>';
+    try {
+      await flushSave();
+      await loadAll();
+    } catch (err) {
+      msg = err && err.message ? err.message : 'Could not load the board.';
+      msgWarn = true;
+    }
+    if (token !== boardToken || tab !== 'board' || editing) return;
+    renderBoardView();
+  }
+
+  function render() {
+    if (tab === 'board') renderBoard();
+    else renderList();
   }
 
   function renderEditor(fn, isNew) {
@@ -94,16 +199,46 @@ export function createPanel(opts) {
     busyId = '';
     msg = res.msg || '';
     msgWarn = !res.ok || !!res.warn;
-    if (!editing) renderList();
+    if (!editing && tab === 'functions') renderList();
     if (opts.onResult) opts.onResult(res);
+  }
+
+  function moveProject(id, status) {
+    try {
+      setProjectBoardStatus(id, status);
+      msg = 'Moved to ' + BOARD_LABELS[status] + '.';
+      msgWarn = false;
+    } catch (err) {
+      msg = err && err.message ? err.message : 'Could not move the project.';
+      msgWarn = true;
+    }
+    renderBoardView();
   }
 
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
-    const row = b.closest('.ide-hd-row');
+    const row = b.closest('[data-id]');
     const id = row ? row.dataset.id : '';
+    if (act === 'tab') {
+      tab = b.dataset.tab === 'board' ? 'board' : 'functions';
+      msg = '';
+      msgWarn = false;
+      render();
+      return;
+    }
+    if (act === 'chip') {
+      boardStatus = b.dataset.status;
+      msg = '';
+      msgWarn = false;
+      renderBoardView();
+      return;
+    }
+    if (act === 'move') {
+      moveProject(id, b.dataset.status);
+      return;
+    }
     if (act === 'run') {
       runRow(id);
       return;
@@ -153,7 +288,7 @@ export function createPanel(opts) {
     isOpen: () => !el.hidden,
     open: () => {
       el.hidden = false;
-      if (!editing) renderList();
+      if (!editing) render();
     },
     close: () => {
       el.hidden = true;

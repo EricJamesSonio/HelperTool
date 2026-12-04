@@ -1,25 +1,44 @@
 import { createPanel } from './panel.js';
 import { runFunction } from './actions.js';
 import { init as initBrowserToggle } from './browserToggle.js';
-
-const ICON = '<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2z"/><path d="M7 7.5h6M7 10.5h3.5"/></svg>';
+import { createBot, botColor } from '../../automationTool/pixelBot.js';
 
 let btn = null;
 let panel = null;
 let flashTimer = 0;
+let mood = '';
 
 function injectCss() {
-  if (document.getElementById('ideChatHeadCss')) return;
-  const link = document.createElement('link');
-  link.id = 'ideChatHeadCss';
-  link.rel = 'stylesheet';
-  link.href = './styles/ide-chat-head.css';
-  document.head.appendChild(link);
+  if (!document.getElementById('ideChatHeadCss')) {
+    const link = document.createElement('link');
+    link.id = 'ideChatHeadCss';
+    link.rel = 'stylesheet';
+    link.href = './styles/ide-chat-head.css';
+    document.head.appendChild(link);
+  }
+  if (!document.getElementById('ideChatHeadBotCss')) {
+    const bot = document.createElement('link');
+    bot.id = 'ideChatHeadBotCss';
+    bot.rel = 'stylesheet';
+    bot.href = './styles/automation-tool.css';
+    document.head.appendChild(bot);
+  }
+}
+
+function setMood(next) {
+  if (!btn || mood === next) return;
+  mood = next;
+  btn.replaceChildren(createBot('chathead', next, 36));
+}
+
+function baseMood() {
+  return panel && panel.isOpen() ? 'active' : 'idle';
 }
 
 function syncButton() {
   if (!btn || !panel) return;
   btn.classList.toggle('open', panel.isOpen());
+  setMood(baseMood());
 }
 
 function closePanel() {
@@ -39,11 +58,14 @@ function onResult(res) {
   if (!btn) return;
   btn.classList.remove('ok');
   btn.classList.remove('bad');
-  btn.classList.add(res && res.ok ? 'ok' : 'bad');
+  const good = !!(res && res.ok);
+  btn.classList.add(good ? 'ok' : 'bad');
+  setMood(good ? 'done' : 'failed');
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => {
     btn.classList.remove('ok');
     btn.classList.remove('bad');
+    setMood(baseMood());
   }, 2000);
 }
 
@@ -65,11 +87,12 @@ export function init() {
   btn.id = 'ideHdBtn';
   btn.type = 'button';
   btn.className = 'ide-hd-btn';
-  btn.title = 'Chat head functions';
-  btn.innerHTML = ICON;
+  btn.title = 'Functions and project board';
+  btn.style.setProperty('--bot', botColor('chathead'));
   btn.addEventListener('click', togglePanel);
   document.body.appendChild(btn);
   document.body.appendChild(panel.el);
+  setMood('idle');
   document.addEventListener('mousedown', onDocDown, true);
   initBrowserToggle();
 }
