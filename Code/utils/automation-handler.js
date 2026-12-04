@@ -92,6 +92,7 @@ function createAutomationHandler(ctx) {
   const docignore = ctx.docignoreUtils;
   const inFlightEvents = new Map();
   const followupsInFlight = new Set();
+  const promptRetriesInFlight = new Set();
 
   function followupErrorMessage(err) {
     let detail = '';
@@ -228,6 +229,59 @@ function createAutomationHandler(ctx) {
       return { ok: false, error: message };
     } finally {
       followupsInFlight.delete(ticket.id);
+    }
+  }
+
+  async function retryPrompt(ticketId) {
+    const ticket = store.get(ticketId);
+    if (!ticket) return { ok: false, error: 'ticket_not_found' };
+    if (ticket.state !== 'failed'
+      || !/^prompt_failed: (?:prompt_text_not_in_composer|send_not_ready|input_disabled|no_input)/.test(String(ticket.error || ''))) {
+      return { ok: false, error: 'prompt_retry_not_available' };
+    }
+    if (promptRetriesInFlight.has(ticket.id)) {
+      return { ok: false, error: 'prompt_retry_already_running' };
+    }
+    promptRetriesInFlight.add(ticket.id);
+    try {
+      const recoveryPrompt = [
+        'The previous browser attempt stopped before the task text was sent. Retry the original task in this same open Researcher chat. Do not start a new chat or upload images again; use any ticket images already attached there.',
+        await buildAutomationPrompt(Object.assign({}, ticket, { images: [] })),
+      ].join('\n\n');
+      store.addTimeline(ticket.id, {
+        kind: 'task',
+        title: 'Manual prompt retry',
+        text: ticket.prompt,
+      });
+      setState(ticket.id, 'prompting', 'manually retrying the task prompt in the current Researcher chat', { error: '' });
+      const result = await client.post('/jobs/' + encodeURIComponent(ticket.id) + '/retry-prompt', {
+        retryId: crypto.randomBytes(16).toString('hex'),
+        accountId: ticket.accountId,
+        serviceId: ticket.serviceId,
+        repoPath: ticket.repoPath,
+        repoName: ticket.repoName,
+        conversationUrl: ticket.conversationUrl || '',
+        prompt: recoveryPrompt,
+      });
+      if (!result || result.ok !== true) {
+        const detail = result && (result.reason || result.error) || 'researcher_retry_failed';
+        throw new Error(String(detail));
+      }
+      store.addTimeline(ticket.id, {
+        kind: 'outbound',
+        title: 'Retried task prompt in the current Researcher chat',
+        text: recoveryPrompt,
+      });
+      publish(ticket.id);
+      return { ok: true, ticket: store.get(ticket.id) };
+    } catch (err) {
+      const message = 'prompt_failed: prompt_text_not_in_composer; manual retry failed: '
+        + (err && err.message || 'bridge request failed');
+      setState(ticket.id, 'failed', message, { error: message });
+      store.log(ticket.id, 'error', message);
+      return { ok: false, error: message };
+    } finally {
+      promptRetriesInFlight.delete(ticket.id);
     }
   }
 
@@ -539,8 +593,13 @@ function createAutomationHandler(ctx) {
       const state = body.to || body.state;
       if (state === 'awaiting_next') return { ok: true, ignored: true };
       if (typeof state === 'string') {
-        setState(ticket.id, state, eventNote(body), {
+        const patch = {
           round: Number.isFinite(body.round) ? body.round : ticket.round,
+        };
+        const conversationUrl = safeConversationUrl(body.conversationUrl);
+        if (conversationUrl) patch.conversationUrl = conversationUrl;
+        setState(ticket.id, state, eventNote(body), {
+          ...patch,
         });
       } else {
         store.log(ticket.id, 'info', eventNote(body));
@@ -614,7 +673,7 @@ function createAutomationHandler(ctx) {
     return processing;
   }
 
-  return { handleEvent, publish, sendFollowup };
+  return { handleEvent, publish, sendFollowup, retryPrompt };
 }
 
 module.exports = { createAutomationHandler };
