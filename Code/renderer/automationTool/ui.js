@@ -301,6 +301,9 @@ function openNewTicketModal() {
     onSubmit: submitNewTicket,
   });
 }
+export function showNewTicket() {
+  openNewTicketModal();
+}
 
 function renderChrome() {
   const count = root.querySelector('[data-count]');

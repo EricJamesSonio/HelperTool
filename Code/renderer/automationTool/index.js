@@ -1,8 +1,9 @@
 import { createAutomationTicketsPanel } from '../app_manager/panels/panelFactory.js';
-import { render, refresh, setFocusedTicket } from './ui.js';
+import { render, refresh, setFocusedTicket, showNewTicket } from './ui.js';
 
 let panel = null;
 let container = null;
+let pendingNewTicket = false;
 
 function ensurePanel() {
   if (panel) return;
@@ -14,11 +15,20 @@ function ensurePanel() {
   });
 }
 
+export function requestNewTicket() {
+  pendingNewTicket = true;
+}
+
 export async function open(focusTicketId) {
   ensurePanel();
+  const wantsNewTicket = pendingNewTicket;
+  pendingNewTicket = false;
   panel.classList.add('open');
-  await render(container, focusTicketId);
+  const rendering = render(container, focusTicketId);
+  if (wantsNewTicket) showNewTicket();
+  await rendering;
 }
+
 
 export function close() {
   if (panel) panel.classList.remove('open');
