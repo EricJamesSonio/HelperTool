@@ -228,29 +228,48 @@ export function createPanel(opts) {
     '</div>';
   }
 
-  function renderAutomationView() {
-    editing = null;
-    const sorted = autoTickets.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-    let chips = '';
-    for (const f of AUTO_FILTERS) {
-      const n = f.key === 'all' ? sorted.length : sorted.filter((t) => autoCategory(t) === f.key).length;
-      chips += '<button type="button" class="ide-hd-chip' + (f.key === autoFilter ? ' on' : '') + '" data-act="achip" data-filter="' + f.key + '" style="--chip:' + f.color + '">' +
-        esc(f.label) + '<span class="ide-hd-chip-count">' + n + '</span></button>';
+  
+async function openAutomationPage(newTicket) {
+    try {
+      const mod = await import('../../automationTool/index.js');
+      if (newTicket) mod.requestNewTicket();
+      document.dispatchEvent(new CustomEvent('automation:open', { detail: {} }));
+      opts.onClose();
+    } catch (err) {
+      msg = err && err.message ? err.message : 'Could not open the Automation page.';
+      msgWarn = true;
+      renderAutomationView();
     }
-    const shown = autoFilter === 'all' ? sorted : sorted.filter((t) => autoCategory(t) === autoFilter);
-    let rows = '';
-    for (const t of shown) rows += autoRow(t);
-    const activeFilter = AUTO_FILTERS.find((f) => f.key === autoFilter);
-    const empty = sorted.length
-      ? 'Nothing in ' + (activeFilter ? activeFilter.label : 'this view') + '.'
-      : 'No automation tickets yet.';
-    el.innerHTML =
-      tabsHtml() +
-      '<div class="ide-hd-list">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
-      '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
-      '<div class="ide-hd-chips">' + chips + '</div>';
-    mountBots();
   }
+function renderAutomationView() {
+  editing = null;
+  const sorted = autoTickets.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+  let chips = '';
+  for (const f of AUTO_FILTERS) {
+    const n = f.key === 'all' ? sorted.length : sorted.filter((t) => autoCategory(t) === f.key).length;
+    chips += '<button type="button" class="ide-hd-chip' + (f.key === autoFilter ? ' on' : '') + '" data-act="achip" data-filter="' + f.key + '" style="--chip:' + f.color + '">' +
+      esc(f.label) + '<span class="ide-hd-chip-count">' + n + '</span></button>';
+  }
+  const shown = autoFilter === 'all' ? sorted : sorted.filter((t) => autoCategory(t) === autoFilter);
+  let rows = '';
+  for (const t of shown) rows += autoRow(t);
+  const activeFilter = AUTO_FILTERS.find((f) => f.key === autoFilter);
+  const empty = sorted.length
+    ? 'Nothing in ' + (activeFilter ? activeFilter.label : 'this view') + '.'
+    : 'No automation tickets yet.';
+  el.innerHTML =
+    tabsHtml() +
+    '<div class="ide-hd-list">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
+    '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
+    '<div class="ide-hd-chips">' + chips + '</div>' +
+    '<div class="ide-hd-foot">' +
+      '<button type="button" class="ide-hd-mini" data-act="auto-page">Open Automation page</button>' +
+      '<button type="button" class="ide-hd-add" data-act="auto-new">+ Add ticket</button>' +
+    '</div>';
+  el.querySelector('[data-act="auto-page"]').addEventListener('click', () => openAutomationPage(false));
+  el.querySelector('[data-act="auto-new"]').addEventListener('click', () => openAutomationPage(true));
+  mountBots();
+}
 
   async function fetchAutomation() {
     const api = window.electronAPI && window.electronAPI.automationTickets;
