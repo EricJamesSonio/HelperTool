@@ -193,11 +193,17 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
     }
   };
 
-  ipcMain.handle('automationTickets:sendFollowup', async (_event, { ticketId, text } = {}) => {
+  ipcMain.handle('automationTickets:sendFollowup', async (_event, { ticketId, text, images } = {}) => {
     if (!automationHandler || typeof automationHandler.sendFollowup !== 'function') {
       return { ok: false, error: 'automation_followup_unavailable' };
     }
-    return automationHandler.sendFollowup(ticketId, text);
+    let cleanImages;
+    try {
+      cleanImages = sanitizeImages(images);
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+    return automationHandler.sendFollowup(ticketId, text, cleanImages);
   });
 
   ipcMain.handle('automationTickets:retryPrompt', async (_event, ticketId) => {
