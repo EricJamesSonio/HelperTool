@@ -243,23 +243,45 @@ async function openAutomationPage(newTicket) {
   }
 function renderAutomationView() {
   editing = null;
+  const previousList = el.querySelector('.ide-hd-list[data-filter]');
+  const previousScroll = previousList && previousList.dataset.filter === autoFilter ? previousList.scrollTop : 0;
   const sorted = autoTickets.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+  const groups = [
+    { label: 'Running', color: AUTO_CATEGORY_COLORS.active, items: sorted.filter((t) => autoCategory(t) === 'active') },
+    { label: 'Ready to review', color: AUTO_CATEGORY_COLORS.review, items: sorted.filter((t) => autoCategory(t) === 'review') },
+    { label: 'Errors', color: AUTO_CATEGORY_COLORS.failed, items: sorted.filter((t) => autoCategory(t) === 'failed' && t.state !== 'cancelled') },
+  ].filter((group) => group.items.length);
+  const currentCount = groups.reduce((total, group) => total + group.items.length, 0);
   let chips = '';
   for (const f of AUTO_FILTERS) {
-    const n = f.key === 'all' ? sorted.length : sorted.filter((t) => autoCategory(t) === f.key).length;
+    const isCurrent = f.key === 'active';
+    let n = sorted.length;
+    if (isCurrent) n = currentCount;
+    else if (f.key !== 'all') n = sorted.filter((t) => autoCategory(t) === f.key).length;
     chips += '<button type="button" class="ide-hd-chip' + (f.key === autoFilter ? ' on' : '') + '" data-act="achip" data-filter="' + f.key + '" style="--chip:' + f.color + '">' +
-      esc(f.label) + '<span class="ide-hd-chip-count">' + n + '</span></button>';
+      esc(isCurrent ? 'Current' : f.label) + '<span class="ide-hd-chip-count">' + n + '</span></button>';
   }
-  const shown = autoFilter === 'all' ? sorted : sorted.filter((t) => autoCategory(t) === autoFilter);
   let rows = '';
-  for (const t of shown) rows += autoRow(t);
+  if (autoFilter === 'active') {
+    for (const group of groups) {
+      rows += '<div class="ide-hd-section" style="--chip:' + group.color + '">' + esc(group.label) +
+        '<span class="ide-hd-chip-count">' + group.items.length + '</span></div>';
+      for (const t of group.items) rows += autoRow(t);
+    }
+  } else {
+    const shown = autoFilter === 'all' ? sorted : sorted.filter((t) => autoCategory(t) === autoFilter);
+    for (const t of shown) rows += autoRow(t);
+  }
   const activeFilter = AUTO_FILTERS.find((f) => f.key === autoFilter);
-  const empty = sorted.length
-    ? 'Nothing in ' + (activeFilter ? activeFilter.label : 'this view') + '.'
-    : 'No automation tickets yet.';
+  let empty = 'No automation tickets yet.';
+  if (sorted.length) {
+    empty = autoFilter === 'active'
+      ? 'Nothing running, ready to review or in error.'
+      : 'Nothing in ' + (activeFilter ? activeFilter.label : 'this view') + '.';
+  }
   el.innerHTML =
     tabsHtml() +
-    '<div class="ide-hd-list">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
+    '<div class="ide-hd-list" data-filter="' + esc(autoFilter) + '">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
     '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
     '<div class="ide-hd-chips">' + chips + '</div>' +
     '<div class="ide-hd-foot">' +
@@ -268,7 +290,24 @@ function renderAutomationView() {
     '</div>';
   el.querySelector('[data-act="auto-page"]').addEventListener('click', () => openAutomationPage(false));
   el.querySelector('[data-act="auto-new"]').addEventListener('click', () => openAutomationPage(true));
+  el.querySelectorAll('.ide-hd-list .ide-hd-row').forEach((row) => {
+    const openTicket = () => {
+      document.dispatchEvent(new CustomEvent('automation:open', { detail: { ticketId: row.dataset.id } }));
+      opts.onClose();
+    };
+    row.style.cursor = 'pointer';
+    row.title = 'Open ticket details';
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.addEventListener('click', openTicket);
+    row.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      openTicket();
+    });
+  });
   mountBots();
+  el.querySelector('.ide-hd-list').scrollTop = previousScroll;
 }
 
   async function fetchAutomation() {

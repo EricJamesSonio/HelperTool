@@ -4,7 +4,6 @@ import { init as initBrowserToggle } from './browserToggle.js';
 import { createBubbles } from './bubbles.js';
 import { createBot, botColor } from '../../automationTool/pixelBot.js';
 
-const POS_KEY = 'helpertool-ide-chathead-pos';
 const COLOR_MS = 10000;
 const PANEL_W = 400;
 
@@ -29,6 +28,7 @@ function injectCss() {
   if (!document.getElementById('ideChatHeadBotCss')) {
     const bot = document.createElement('link');
     bot.id = 'ideChatHeadBotCss';
+
     bot.rel = 'stylesheet';
     bot.href = './styles/automation-tool.css';
     document.head.appendChild(bot);
@@ -61,6 +61,7 @@ function setMood(next) {
 
 function baseMood() {
   return panel && panel.isOpen() ? 'active' : 'idle';
+
 }
 
 function positionPanel() {
@@ -92,6 +93,7 @@ function syncButton() {
   positionPanel();
   if (bubbles && panel.isOpen()) bubbles.hide();
 }
+
 
 function closePanel() {
   if (!panel) return;
@@ -125,26 +127,11 @@ function onResult(res) {
   }, 2000);
 }
 
+
 function onDocDown(e) {
   if (!panel || !panel.isOpen()) return;
   if (panel.el.contains(e.target) || (btn && btn.contains(e.target))) return;
   closePanel();
-}
-
-function loadPos() {
-  try {
-    const p = JSON.parse(localStorage.getItem(POS_KEY));
-    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return p;
-  } catch (_) {
-    return null;
-  }
-  return null;
-}
-
-function savePos(x, y) {
-  try {
-    localStorage.setItem(POS_KEY, JSON.stringify({ x, y }));
-  } catch (_) {}
 }
 
 function applyPos(x, y) {
@@ -156,7 +143,6 @@ function applyPos(x, y) {
   btn.style.top = cy + 'px';
   btn.style.right = 'auto';
   btn.style.bottom = 'auto';
-  return { x: cx, y: cy };
 }
 
 function onPointerDown(e) {
@@ -174,6 +160,7 @@ function onPointerMove(e) {
   const dy = e.clientY - drag.sy;
   if (!drag.moved && Math.hypot(dx, dy) < 5) return;
   drag.moved = true;
+
   btn.classList.add('dragging');
   applyPos(drag.ox + dx, drag.oy + dy);
   positionPanel();
@@ -185,8 +172,6 @@ function onPointerUp() {
   drag = null;
   btn.classList.remove('dragging');
   if (!moved) return;
-  const r = btn.getBoundingClientRect();
-  savePos(r.left, r.top);
   justDragged = true;
   setTimeout(() => {
     justDragged = false;
@@ -197,8 +182,7 @@ function onResize() {
   if (!btn) return;
   if (btn.style.left) {
     const r = btn.getBoundingClientRect();
-    const p = applyPos(r.left, r.top);
-    savePos(p.x, p.y);
+    applyPos(r.left, r.top);
   }
   positionPanel();
 }
@@ -209,6 +193,7 @@ export function init() {
   panel = createPanel({
     onRun: runFunction,
     onResult,
+
     onClose: closePanel,
   });
   btn = document.createElement('button');
@@ -225,8 +210,6 @@ export function init() {
   document.body.appendChild(panel.el);
   applyColor(botColor('chathead'));
   setMood('idle');
-  const saved = loadPos();
-  if (saved) applyPos(saved.x, saved.y);
   clearInterval(colorTimer);
   colorTimer = setInterval(() => applyColor(randomColor()), COLOR_MS);
   document.addEventListener('mousedown', onDocDown, true);
