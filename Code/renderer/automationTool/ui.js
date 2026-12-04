@@ -702,7 +702,7 @@ function renderStepPanel(ticket, step, entries) {
 function renderDetail() {
   const pane = root.querySelector('[data-pane="detail"]');
   const previousFlow = pane.querySelector('.atk-flow');
-  const previousScroll = previousFlow ? previousFlow.scrollLeft : null;
+  const previousScroll = previousFlow ? previousFlow.scrollLeft : 0;
   pane.replaceChildren();
   const ticket = selectedTicket();
 
@@ -712,6 +712,7 @@ function renderDetail() {
   back.append(icon('back'), node('span', '', 'All tickets'));
   back.addEventListener('click', () => {
     state.selectedId = '';
+    pane.replaceChildren();
     setView('tickets');
   });
   bar.appendChild(back);
@@ -728,6 +729,7 @@ function renderDetail() {
   pane.style.setProperty('--bot', botColor(ticket.id));
   const { steps, current } = computeSteps(ticket);
   const selectedIndex = state.selectedStep === null
+
     ? current
     : Math.min(state.selectedStep, steps.length - 1);
 
@@ -760,6 +762,7 @@ function renderDetail() {
   pane.appendChild(header);
 
   if (ticket.error) {
+
     const err = node('div', 'atk-callout atk-callout--danger');
     err.appendChild(node('strong', '', 'Something went wrong'));
     err.appendChild(node('span', '', ticket.error));
@@ -792,6 +795,7 @@ function renderDetail() {
   pane.appendChild(flowCard);
 
   const allEntries = ticketTimeline(ticket);
+
   if (selectedIndex >= 0) {
     const step = steps[selectedIndex];
     pane.appendChild(renderStepPanel(ticket, step, entriesForStep(allEntries, step)));
@@ -821,12 +825,35 @@ function renderDetail() {
     pane.appendChild(task);
   }
 
-  if (previousScroll !== null) {
-    flow.scrollLeft = previousScroll;
-  } else {
-    const target = flow.querySelector('.atk-step-item[data-index="' + selectedIndex + '"]');
-    if (target) flow.scrollLeft = Math.max(0, target.offsetLeft - flow.clientWidth / 2 + target.offsetWidth / 2);
-  }
+  const progress = [ticket.round, steps.length, current, steps[current].status].join('|');
+  const fresh = !previousFlow || previousFlow.dataset.ticketId !== String(ticket.id);
+  const follow = fresh
+
+    || previousFlow.dataset.progress !== progress
+    || previousFlow.dataset.follow !== 'false';
+  flow.dataset.ticketId = String(ticket.id);
+  flow.dataset.progress = progress;
+  flow.dataset.follow = String(follow);
+
+  const stopFollowing = () => {
+    flow.dataset.follow = 'false';
+  };
+  flow.addEventListener('pointerdown', stopFollowing);
+  flow.addEventListener('wheel', (event) => {
+    if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) stopFollowing();
+  }, { passive: true });
+  flow.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') stopFollowing();
+  });
+
+  if (!fresh) flow.scrollLeft = previousScroll;
+  if (!follow) return;
+  const target = flow.querySelector('.atk-step-item[data-index="' + current + '"]');
+  if (!target) return;
+  flow.scrollTo({
+    left: Math.max(0, target.offsetLeft - flow.clientWidth / 2 + target.offsetWidth / 2),
+    behavior: fresh ? 'auto' : 'smooth',
+  });
 }
 
 async function deleteTicket(ticket) {
