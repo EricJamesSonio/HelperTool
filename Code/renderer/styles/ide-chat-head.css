@@ -186,6 +186,20 @@ body.ide-mode .ide-hd-panel { display: flex; }
   align-items: center;
   gap: 10px;
 }
+.ide-hd-row,
+.ide-hd-card {
+  box-shadow: none;
+}
+.ide-hd-row:hover,
+.ide-hd-card:hover {
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--bot, var(--accent)) 18%, transparent);
+}
+.ide-hd-row {
+  padding: 10px 12px;
+}
+.ide-hd-card {
+  padding: 10px 12px;
+}
 
 .ide-hd-info {
   flex: 1;
