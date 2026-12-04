@@ -15,7 +15,7 @@
   color: var(--accent);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+  transition: transform 0.12s ease, border-color 0.6s ease, background 0.6s ease;
 }
 body.ide-mode .ide-hd-btn { display: flex; }
 .ide-hd-btn:hover { transform: scale(1.06); }
@@ -29,13 +29,21 @@ body.ide-mode .ide-hd-btn { display: flex; }
 #ideHdBtn {
   width: 54px;
   height: 54px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   border: 2px solid color-mix(in srgb, var(--bot, var(--accent)) 60%, var(--border-default));
   background: color-mix(in srgb, var(--bot, var(--accent)) 14%, var(--bg-elevated));
 }
-#ideHdBtn .atk-bot { display: block; }
+#ideHdBtn .atk-bot { display: block; pointer-events: none; }
 #ideHdBtn.open { border-color: var(--bot, var(--accent)); }
 #ideHdBtn.ok { border-color: var(--green); }
 #ideHdBtn.bad { border-color: var(--red); }
+#ideHdBtn.dragging {
+  cursor: grabbing;
+  transform: scale(1.1);
+  transition: none;
+}
 
 .ide-hd-panel {
   position: fixed;
@@ -95,7 +103,9 @@ body.ide-mode .ide-hd-panel { display: flex; }
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 10px 12px 2px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-surface);
 }
 .ide-hd-chip {
   display: inline-flex;
@@ -149,6 +159,7 @@ body.ide-mode .ide-hd-panel { display: flex; }
   --edge: var(--bot, var(--accent));
   display: flex;
   box-sizing: border-box;
+  flex: 0 0 auto;
   border: 1px solid var(--border-default);
   border-radius: 10px;
   background: var(--bg-elevated);
@@ -245,6 +256,20 @@ body.ide-mode .ide-hd-panel { display: flex; }
 .ide-hd-move:hover {
   border-color: var(--chip, var(--accent));
   color: var(--chip, var(--text-primary));
+}
+.ide-hd-view {
+  margin-left: auto;
+  padding: 3px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font: 700 11px var(--font-ui);
+  cursor: pointer;
+}
+.ide-hd-view:hover {
+  background: var(--accent);
+  color: var(--bg-base);
 }
 
 .ide-hd-run {
