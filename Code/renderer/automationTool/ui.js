@@ -356,9 +356,17 @@ function pill(ticket) {
   return el;
 }
 
+function canRetryPrompt(ticket) {
+  return ticket.state === 'failed'
+    && /^prompt_failed: (?:prompt_text_not_in_composer|send_not_ready|input_disabled|no_input)/.test(String(ticket.error || ''));
+}
+
 function ticketActions(ticket, parent, withOpen) {
   if (withOpen) {
     actionButton(parent, 'Open', async () => openDetail(ticket.id), 'primary');
+  }
+  if (canRetryPrompt(ticket)) {
+    actionButton(parent, 'Retry prompt', async () => runAction(() => api().retryPrompt(ticket.id)), 'primary');
   }
   if (ticket.state === 'awaiting_human_review') {
     actionButton(parent, 'Mark reviewed', async () => runAction(() => api().markReviewed(ticket.id)), 'success');
@@ -471,6 +479,9 @@ function renderRow(ticket) {
   row.appendChild(main);
 
   const actions = node('div', 'atk-row-actions');
+  if (canRetryPrompt(ticket)) {
+    actionButton(actions, 'Retry prompt', async () => runAction(() => api().retryPrompt(ticket.id)), 'primary');
+  }
   if (ticket.state === 'awaiting_human_review') {
     actionButton(actions, 'Mark reviewed', async () => runAction(() => api().markReviewed(ticket.id)), 'success');
   }
