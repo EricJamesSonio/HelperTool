@@ -194,9 +194,9 @@ function bottomEls(targets) {
   for (const el of targets) {
     if (!keep.has(el) && out.indexOf(el) === -1) out.push(el);
   }
-  out.push(autoBtn);
   out.push(reqBtn);
   if (doc) out.push(doc);
+  out.push(autoBtn);
   if (git) out.push(git);
   return out;
 }
