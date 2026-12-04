@@ -262,6 +262,41 @@ test('image-only clarification recovery is bounded to one resend', async () => {
   assert.equal(calls[0].mode, 'stop');
 });
 
+test('manual prompt retry reuses the failed ticket chat without reattaching images', async () => {
+  const { handler, ticket, requests } = harness({
+    state: 'failed',
+    error: 'prompt_failed: prompt_text_not_in_composer',
+    serviceId: 'claude',
+    conversationUrl: 'https://claude.ai/chat/chat-123',
+    images: [{ name: 'screen.png', mimeType: 'image/png', size: 12 }],
+    prompt: 'Update the floating chat head based on the screenshot.',
+  });
+
+  const result = await handler.retryPrompt(ticket.id);
+
+  assert.equal(result.ok, true);
+  assert.equal(ticket.state, 'prompting');
+  assert.equal(ticket.error, '');
+  assert.equal(requests[0].route, '/jobs/tkt_test/retry-prompt');
+  assert.equal(requests[0].body.conversationUrl, 'https://claude.ai/chat/chat-123');
+  assert.match(requests[0].body.prompt, /Update the floating chat head based on the screenshot\./);
+  assert.match(requests[0].body.prompt, /Do not start a new chat or upload images again/);
+  assert.doesNotMatch(requests[0].body.prompt, /Attached image\(s\) sent with this message: screen\.png/);
+  assert.ok(ticket.timeline.some((event) => event.title === 'Manual prompt retry'));
+});
+
+test('manual prompt retry is unavailable for unrelated failures', async () => {
+  const { handler, ticket, requests } = harness({
+    state: 'failed',
+    error: 'image_upload_failed: image_input_not_found',
+  });
+  assert.deepEqual(await handler.retryPrompt(ticket.id), {
+    ok: false,
+    error: 'prompt_retry_not_available',
+  });
+  assert.equal(requests.length, 0);
+});
+
 test('code changes use history and hold the researcher conversation for human review', async () => {
   const { handler, ticket, calls } = harness();
   await handler.handleEvent({
