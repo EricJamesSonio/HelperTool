@@ -10,4 +10,6 @@ export const state = {
   selectedStep: null,
   filter: 'all',
   query: '',
+  followupImages: {},
+  followupDrafts: {},
 };

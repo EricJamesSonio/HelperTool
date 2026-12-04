@@ -170,11 +170,11 @@ function readImageFile(file, index) {
   });
 }
 
-function renderImageList(scope) {
+function renderImageList(scope, bag = pendingImages) {
   const list = scope.querySelector('[data-images-list]');
   if (!list) return;
   list.replaceChildren();
-  pendingImages.forEach((image, index) => {
+  bag.forEach((image, index) => {
     const item = node('div');
     item.style.cssText = 'display:flex;align-items:center;gap:10px';
     const thumb = document.createElement('img');
@@ -187,22 +187,21 @@ function renderImageList(scope) {
     const remove = node('button', 'atk-btn atk-btn--ghost', 'Remove');
     remove.type = 'button';
     remove.addEventListener('click', () => {
-      pendingImages.splice(index, 1);
+      bag.splice(index, 1);
       imageNote(scope, '', false);
-      renderImageList(scope);
+      renderImageList(scope, bag);
     });
     item.append(thumb, label, remove);
     list.appendChild(item);
   });
 }
 
-async function addImageFiles(files, scope) {
-
+async function addImageFiles(files, scope, bag = pendingImages) {
   const problems = [];
   let index = 0;
   for (const file of files) {
-    if (pendingImages.length >= MAX_IMAGES) {
-      problems.push('Up to ' + MAX_IMAGES + ' images per ticket.');
+    if (bag.length >= MAX_IMAGES) {
+      problems.push('Up to ' + MAX_IMAGES + ' images per message.');
       break;
     }
     if (!IMAGE_TYPES.includes(file.type)) {
@@ -215,25 +214,24 @@ async function addImageFiles(files, scope) {
     }
     try {
       index += 1;
-      pendingImages.push(await readImageFile(file, index));
+      bag.push(await readImageFile(file, index));
     } catch (err) {
       problems.push(err.message);
     }
   }
   imageNote(scope, problems.join(' '), problems.length > 0);
-  renderImageList(scope);
+  renderImageList(scope, bag);
 }
 
-function wireImageInputs(scope) {
+function wireImageInputs(scope, bag = pendingImages) {
   const addButton = scope.querySelector('[data-images-add]');
   const fileInput = scope.querySelector('[name="imageFile"]');
   if (addButton && fileInput) {
     addButton.addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', () => {
-
       const files = Array.from(fileInput.files || []);
       fileInput.value = '';
-      addImageFiles(files, scope);
+      addImageFiles(files, scope, bag);
     });
   }
   scope.addEventListener('paste', (event) => {
@@ -244,9 +242,9 @@ function wireImageInputs(scope) {
       .filter(Boolean);
     if (!files.length) return;
     event.preventDefault();
-    addImageFiles(files, scope);
+    addImageFiles(files, scope, bag);
   });
-  renderImageList(scope);
+  renderImageList(scope, bag);
 }
 async function submitNewTicket({ el }) {
   const prompt = el.querySelector('[name="prompt"]').value.trim();
@@ -648,15 +646,39 @@ function renderStepPanel(ticket, step, entries) {
     callout.appendChild(buttons);
 
     const form = node('form', 'atk-followup-form');
+    const bag = state.followupImages[ticket.id] || (state.followupImages[ticket.id] = []);
     const prompt = node('textarea', 'atk-followup-input');
     prompt.name = 'followup';
     prompt.rows = 3;
     prompt.maxLength = 100000;
     prompt.placeholder = 'Add a follow-up request in this same AI conversation...';
     prompt.setAttribute('aria-label', 'Follow-up prompt for the current AI conversation');
+    prompt.value = state.followupDrafts[ticket.id] || '';
+    prompt.addEventListener('input', () => {
+      state.followupDrafts[ticket.id] = prompt.value;
+    });
+    const imageRow = node('div');
+    imageRow.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+    const addImages = node('button', 'atk-btn', 'Add images');
+    addImages.type = 'button';
+    addImages.setAttribute('data-images-add', '');
+    const imageHint = node('span', 'atk-muted', 'or paste an image into the box');
+    const imageInput = document.createElement('input');
+    imageInput.type = 'file';
+    imageInput.name = 'imageFile';
+    imageInput.accept = IMAGE_TYPES.join(',');
+    imageInput.multiple = true;
+    imageInput.hidden = true;
+    imageRow.append(addImages, imageHint, imageInput);
+    const imageNoteEl = node('span', 'atk-muted');
+    imageNoteEl.setAttribute('data-images-note', '');
+    const imageList = node('div');
+    imageList.setAttribute('data-images-list', '');
+    imageList.style.cssText = 'display:flex;flex-direction:column;gap:8px';
     const submit = node('button', 'atk-btn atk-btn--primary', 'Send follow-up');
     submit.type = 'submit';
-    form.append(prompt, submit);
+    form.append(prompt, imageRow, imageNoteEl, imageList, submit);
+    wireImageInputs(form, bag);
     const sendFollowup = async (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -667,14 +689,24 @@ function renderStepPanel(ticket, step, entries) {
         prompt.focus();
         return;
       }
+      const images = bag.map((image) => ({
+        name: image.name,
+        mimeType: image.mimeType,
+        size: image.size,
+        dataBase64: image.dataBase64,
+      }));
       submit.disabled = true;
       notice('Sending follow-up to the current AI conversation...');
       try {
-        const result = await api().sendFollowup(ticket.id, text);
+        const result = await api().sendFollowup(ticket.id, text, images);
         if (!result || !result.ok) {
           throw new Error((result && result.error) || 'Could not send follow-up prompt');
         }
         prompt.value = '';
+        bag.length = 0;
+        delete state.followupDrafts[ticket.id];
+        imageNote(form, '', false);
+        renderImageList(form, bag);
         notice('Follow-up sent; waiting for the AI response.');
         await refresh();
       } catch (err) {
