@@ -175,6 +175,13 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
     return automationHandler.sendFollowup(ticketId, text);
   });
 
+  ipcMain.handle('automationTickets:retryPrompt', async (_event, ticketId) => {
+    if (!automationHandler || typeof automationHandler.retryPrompt !== 'function') {
+      return { ok: false, error: 'automation_prompt_retry_unavailable' };
+    }
+    return automationHandler.retryPrompt(ticketId);
+  });
+
   ipcMain.handle('automationTickets:markReviewed', async (_event, ticketId) => {
     if (!ticketStore.markReviewed(ticketId)) return { ok: false, error: 'ticket_not_awaiting_review' };
     const ticket = ticketStore.get(ticketId);
