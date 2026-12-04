@@ -155,7 +155,12 @@ function createAutomationHandler(ctx) {
 
   async function sendNext(ticket, payload) {
     const command = Object.assign({}, payload, { commandId: crypto.randomBytes(16).toString('hex') });
-    const result = await client.post('/jobs/' + encodeURIComponent(ticket.id) + '/next', command);
+    const images = Array.isArray(payload.images) ? payload.images : [];
+    const result = await client.post(
+      '/jobs/' + encodeURIComponent(ticket.id) + '/next',
+      command,
+      images.length ? { timeoutMs: 120000 } : undefined,
+    );
     if (!result || result.ok !== true) throw new Error('researcher_next_failed');
     let title = 'Follow-up sent to browser';
     let text = '';
@@ -180,6 +185,9 @@ function createAutomationHandler(ctx) {
     } else if (payload.mode === 'send_followup') {
       title = 'Human-review follow-up sent to browser';
       text = payload.text || '';
+      if (images.length) {
+        text += '\n\n[Images sent: ' + images.map((image) => image.name).join(', ') + ']';
+      }
     }
     if (typeof store.addTimeline === 'function') {
       store.addTimeline(ticket.id, { kind: 'outbound', title, text });
@@ -187,7 +195,7 @@ function createAutomationHandler(ctx) {
     }
   }
 
-  async function sendFollowup(ticketId, text) {
+  async function sendFollowup(ticketId, text, images) {
     const ticket = store.get(ticketId);
     if (!ticket) return { ok: false, error: 'ticket_not_found' };
     if (ticket.state !== 'awaiting_human_review') {
@@ -201,6 +209,7 @@ function createAutomationHandler(ctx) {
     if (prompt.length > MAX_REVIEW_FOLLOWUP_CHARS) {
       return { ok: false, error: 'followup_prompt_too_long' };
     }
+    const attached = Array.isArray(images) ? images : [];
     followupsInFlight.add(ticket.id);
     try {
       const resume = await client.post('/jobs/' + encodeURIComponent(ticket.id) + '/resume', {
@@ -214,12 +223,16 @@ function createAutomationHandler(ctx) {
         error.body = resume;
         throw error;
       }
-      await sendNext(ticket, { mode: 'send_followup', text: prompt });
+      const command = { mode: 'send_followup', text: prompt };
+      if (attached.length) command.images = attached;
+      await sendNext(ticket, command);
       if (typeof store.addTimeline === 'function') {
         store.addTimeline(ticket.id, {
           kind: 'task',
           title: 'Human-review follow-up',
-          text: prompt,
+          text: attached.length
+            ? prompt + '\n\n[Images sent: ' + attached.map((image) => image.name).join(', ') + ']'
+            : prompt,
         });
       }
       setState(ticket.id, 'prompting', 'follow-up prompt sent in the current AI conversation', { error: '' });
