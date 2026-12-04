@@ -29,6 +29,26 @@ export function newTicketFormTemplate() {
     </div>`;
 }
 
+export function promptStationTemplate() {
+  return `
+    <div class="atk atk-modal-form" style="padding:0;max-width:none;margin:0">
+      <p class="atk-muted">This is the first prompt sent for every new ticket. Each provider has its own template, chosen by the service of the selected account.</p>
+      <label class="atk-field">
+        <span class="atk-label">Provider</span>
+        <select name="provider"></select>
+      </label>
+      <label class="atk-field">
+        <span class="atk-label">Template</span>
+        <textarea name="template" rows="16" spellcheck="false" style="font-family:monospace;width:100%"></textarea>
+      </label>
+      <div class="atk-muted" data-placeholders style="display:flex;flex-direction:column;gap:2px"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button type="button" class="atk-btn" data-prompt-reset>Reset to default</button>
+        <span class="atk-muted" data-prompt-note></span>
+      </div>
+    </div>`;
+}
+
 export function automationTemplate() {
   return `
     <div class="atk automation-tool">
@@ -43,6 +63,7 @@ export function automationTemplate() {
         <div class="atk-toolbar-right">
           <span class="atk-notice automation-tool-notice" role="status"></span>
           <button type="button" class="atk-btn atk-btn--primary" data-action="new-ticket">New ticket</button>
+          <button type="button" class="atk-btn atk-btn--ghost" data-action="prompts">Prompts</button>
           <button type="button" class="atk-btn atk-btn--ghost" data-action="refresh">Refresh</button>
           <button type="button" class="atk-btn atk-btn--ghost" data-action="close-panel" aria-label="Close Automation">Close</button>
         </div>

@@ -24,6 +24,7 @@ import {
 import { openModal } from '../utils/uiModal.js';
 import { newTicketFormTemplate } from './template.js';
 import { onTicketEvent, setCount as setReviewCount } from './badge.js';
+import { openPromptStation } from './promptStation.js';
 
 let newTicketModal = null;
 
@@ -986,6 +987,9 @@ export function render(container, focusTicketId) {
     });
   }
   root.querySelector('[data-action="new-ticket"]').addEventListener('click', openNewTicketModal);
+  root.querySelector('[data-action="prompts"]').addEventListener('click', () => {
+    openPromptStation().catch((err) => notice(err.message, true));
+  });
   root.querySelector('[data-action="refresh"]').addEventListener('click', () => {
     refresh().catch((err) => notice(err.message, true));
   });
