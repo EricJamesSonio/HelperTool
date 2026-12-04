@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const bridgeClient = require('../utils/bridgeClient');
 const flowHistory = require('../utils/flowHistory');
 const ticketStore = require('../utils/ticketStore');
+const promptTemplates = require('../utils/promptTemplates');
 const { buildAutomationPrompt } = require('../utils/automationPrompt');
 
 const TERMINAL_TICKET_STATES = new Set(['done', 'failed', 'cancelled']);
@@ -43,11 +44,35 @@ function sanitizeImages(raw) {
 function register({ app, config, getMainWindow, send, automationHandler }) {
   ticketStore.init(app);
   flowHistory.init(app);
+  promptTemplates.init(app);
   const publish = (ticketId) => {
     const ticket = ticketStore.get(ticketId);
     if (ticket && typeof send === 'function') send('automation:ticket', ticket);
     return ticket;
   };
+
+  ipcMain.handle('automationPrompts:list', () => ({
+    ok: true,
+    providers: promptTemplates.list(),
+    placeholders: promptTemplates.PLACEHOLDERS,
+  }));
+
+  ipcMain.handle('automationPrompts:save', (_event, { id, template } = {}) => {
+    try {
+      promptTemplates.save(id, template);
+      return { ok: true, providers: promptTemplates.list() };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('automationPrompts:reset', (_event, { id } = {}) => {
+    try {
+      return { ok: true, template: promptTemplates.reset(id) };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
 
   ipcMain.handle('automationTickets:list', (_event, filter) => ({
     ok: true,
