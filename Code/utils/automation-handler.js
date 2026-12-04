@@ -18,6 +18,10 @@ const MAX_REVIEW_FOLLOWUP_CHARS = 100000;
 const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
 let processorPromise;
 
+function isSyntaxNote(value) {
+  return /syntax/i.test(String(value || ''));
+}
+
 function isProgressReply(text) {
   const value = String(text || '').trim();
   if (!value || value.length > 500) return false;
@@ -359,18 +363,22 @@ function createAutomationHandler(ctx) {
     if (!preview || !Array.isArray(preview.details)) throw new Error('file_preview_failed');
     const accepted = [];
     const failed = [];
+    const ignoredSyntax = [];
     for (let i = 0; i < review.entries.length; i += 1) {
       const entry = review.entries[i];
       const detail = preview.details[i];
-      if (!detail || !detail.resolved || detail.ambiguous || detail.warning || detail.parseWarning) {
-        failed.push({ path: entry.relPath, reason: (detail && (detail.warning || detail.parseWarning)) || 'ambiguous_or_invalid_path' });
+      const notes = detail ? [detail.warning, detail.parseWarning].filter(Boolean) : [];
+      const blocking = notes.find((note) => !isSyntaxNote(note));
+      if (!detail || !detail.resolved || detail.ambiguous || blocking) {
+        failed.push({ path: entry.relPath, reason: blocking || 'ambiguous_or_invalid_path' });
         continue;
       }
+      for (const note of notes) ignoredSyntax.push(entry.relPath + ' - ' + note);
       assertSafeWriteTarget(ticket.repoPath, detail.resolved);
       accepted.push(Object.assign({}, entry, {
         resolved: detail.resolved,
         content: detail.content,
-        allowInvalid: false,
+        allowInvalid: true,
       }));
     }
     let applied = [];
@@ -386,7 +394,7 @@ function createAutomationHandler(ctx) {
         failed.push({ path: err.path || err.original || '', reason: err.error || err.warning || 'apply_failed' });
       }
     }
-    return { applied, failed, historyId };
+    return { applied, failed, historyId, ignoredSyntax };
   }
 
   async function recoverMalformedOutput(ticket, reason) {
@@ -512,6 +520,10 @@ function createAutomationHandler(ctx) {
         error: applied.applied.length ? '' : failureReason,
         reviewAcked: false,
       });
+      if (applied.ignoredSyntax.length) {
+        store.log(ticket.id, 'warn', 'Syntax checker warnings ignored, files applied anyway: '
+          + applied.ignoredSyntax.join('; '));
+      }
       store.log(ticket.id, applied.applied.length ? 'info' : 'error', [
         applied.applied.length ? 'Applied: ' + applied.applied.join(', ') : 'No files applied.',
         applied.failed.length
