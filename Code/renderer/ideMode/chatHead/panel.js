@@ -97,7 +97,10 @@ export function createPanel(opts) {
       '</div>' +
       '<div class="ide-hd-bar"><div class="ide-hd-bar-fill" style="width:' + pct + '%"></div></div>' +
       (p.boardNote ? '<div class="ide-hd-note">' + esc(p.boardNote) + '</div>' : '') +
-      '<div class="ide-hd-moves"><span class="ide-hd-moves-lbl">Move to</span>' + moves + '</div>' +
+      '<div class="ide-hd-moves">' +
+        '<span class="ide-hd-moves-lbl">Move to</span>' + moves +
+        '<button type="button" class="ide-hd-view" data-act="view" title="Open this project in the Workspace tool">View</button>' +
+      '</div>' +
     '</div>';
   }
 
@@ -119,9 +122,9 @@ export function createPanel(opts) {
       : 'No projects yet. Create one in the Workspace tool.';
     el.innerHTML =
       tabsHtml() +
-      '<div class="ide-hd-chips">' + chips + '</div>' +
       '<div class="ide-hd-list">' + (cards || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
-      '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>';
+      '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
+      '<div class="ide-hd-chips">' + chips + '</div>';
     mountBots();
   }
 
@@ -215,6 +218,22 @@ export function createPanel(opts) {
     renderBoardView();
   }
 
+  async function viewProject(id) {
+    try {
+      await flushSave();
+      const mod = await import('../../workspace/workspaceRenderer.js');
+      mod.ensurePanel();
+      mod.navigateToProject(id);
+      const container = document.getElementById('workspaceContainer');
+      if (container) container.classList.add('open');
+      opts.onClose();
+    } catch (err) {
+      msg = err && err.message ? err.message : 'Could not open the Workspace tool.';
+      msgWarn = true;
+      renderBoardView();
+    }
+  }
+
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -237,6 +256,10 @@ export function createPanel(opts) {
     }
     if (act === 'move') {
       moveProject(id, b.dataset.status);
+      return;
+    }
+    if (act === 'view') {
+      viewProject(id);
       return;
     }
     if (act === 'run') {
