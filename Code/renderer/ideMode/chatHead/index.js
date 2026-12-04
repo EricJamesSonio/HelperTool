@@ -1,6 +1,7 @@
 import { createPanel } from './panel.js';
 import { runFunction } from './actions.js';
 import { init as initBrowserToggle } from './browserToggle.js';
+import { createBubbles } from './bubbles.js';
 import { createBot, botColor } from '../../automationTool/pixelBot.js';
 
 const POS_KEY = 'helpertool-ide-chathead-pos';
@@ -9,6 +10,7 @@ const PANEL_W = 400;
 
 let btn = null;
 let panel = null;
+let bubbles = null;
 let flashTimer = 0;
 let colorTimer = 0;
 let mood = '';
@@ -88,6 +90,7 @@ function syncButton() {
   btn.classList.toggle('open', panel.isOpen());
   setMood(baseMood());
   positionPanel();
+  if (bubbles && panel.isOpen()) bubbles.hide();
 }
 
 function closePanel() {
@@ -229,4 +232,9 @@ export function init() {
   document.addEventListener('mousedown', onDocDown, true);
   window.addEventListener('resize', onResize);
   initBrowserToggle();
+  bubbles = createBubbles({
+    getBtn: () => btn,
+    isBlocked: () => !!(panel && panel.isOpen()),
+  });
+  bubbles.start();
 }
