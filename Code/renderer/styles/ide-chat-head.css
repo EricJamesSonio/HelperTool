@@ -388,3 +388,20 @@ body.ide-mode .ide-hd-panel { display: flex; }
   color: var(--text-secondary);
   cursor: pointer;
 }
+.ide-hd-auto {
+  cursor: pointer;
+}
+.ide-hd-auto-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ide-hd-auto-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
