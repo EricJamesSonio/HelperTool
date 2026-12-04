@@ -669,6 +669,9 @@ const automationTicketsBridge = {
     retryPrompt: (ticketId) => ipcRenderer.invoke('automationTickets:retryPrompt', ticketId),
     revert: (ticketId, options) => ipcRenderer.invoke('automationTickets:revert', { ticketId, options }),
     openFlowTool: (repoPath, historyId) => ipcRenderer.invoke('automationTickets:openFlowTool', { repoPath, historyId }),
+    getPrompts: () => ipcRenderer.invoke('automationPrompts:list'),
+    savePrompt: (id, template) => ipcRenderer.invoke('automationPrompts:save', { id, template }),
+    resetPrompt: (id) => ipcRenderer.invoke('automationPrompts:reset', { id }),
     onTicket: (callback) => {
       ipcRenderer.removeAllListeners('automation:ticket');
       ipcRenderer.on('automation:ticket', (_event, ticket) => callback(ticket));
