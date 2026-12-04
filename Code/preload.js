@@ -666,6 +666,7 @@ const automationTicketsBridge = {
     delete: (ticketId) => ipcRenderer.invoke('automationTickets:delete', ticketId),
     markReviewed: (ticketId) => ipcRenderer.invoke('automationTickets:markReviewed', ticketId),
     sendFollowup: (ticketId, text) => ipcRenderer.invoke('automationTickets:sendFollowup', { ticketId, text }),
+    retryPrompt: (ticketId) => ipcRenderer.invoke('automationTickets:retryPrompt', ticketId),
     revert: (ticketId, options) => ipcRenderer.invoke('automationTickets:revert', { ticketId, options }),
     openFlowTool: (repoPath, historyId) => ipcRenderer.invoke('automationTickets:openFlowTool', { repoPath, historyId }),
     onTicket: (callback) => {
