@@ -1277,3 +1277,15 @@ TOOLS.push({
 document.addEventListener('automation:toggle', () => {
   _run('automationTickets');
 });
+document.addEventListener('automation:open', async (e) => {
+  const ticketId = (e && e.detail && e.detail.ticketId) || '';
+  try {
+    const mod = await import('../automationTool/index.js');
+    _registry.closeAll();
+    const opening = mod.open(ticketId || undefined);
+    _registry.register('automationTickets', mod.getPanel());
+    await opening;
+  } catch (err) {
+    console.error('[Tools] Automation:', err);
+  }
+});
