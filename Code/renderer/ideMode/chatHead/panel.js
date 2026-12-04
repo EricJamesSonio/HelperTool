@@ -1,7 +1,6 @@
 import { listFunctions, saveFunction, removeFunction, newId, parseFolders } from './store.js';
-import { createBot, botColor } from '../../automationTool/pixelBot.js';
-import { onTicketEvent } from '../../automationTool/badge.js';
-import { loadAutomationTickets, automationViewHtml } from './automationTab.js';
+import { createBot, botColor, botMood } from '../../automationTool/pixelBot.js';
+import { computeSteps, stateLabel, categoryOf, timeAgo } from '../../automationTool/flow.js';
 import { state as wsState, loadAll, flushSave } from '../../workspace/workspaceStore.js';
 import {
   BOARD_STATUSES,
@@ -12,8 +11,7 @@ import {
 } from '../../workspace/projectManager.js';
 
 const RUN_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg>';
-
-const AUTO_REFRESH_MS = 15000;
+const AUTO_POLL_MS = 2500;
 
 const BOARD_MOOD = {
   focus: 'active',
@@ -23,11 +21,19 @@ const BOARD_MOOD = {
   done: 'done',
 };
 
-const TABS = [
-  { key: 'functions', label: 'Functions' },
-  { key: 'board', label: 'Project board' },
-  { key: 'automation', label: 'Automation' },
+const AUTO_FILTERS = [
+  { key: 'active', label: 'Running', color: '#3b82f6' },
+  { key: 'review', label: 'Needs review', color: '#f59e0b' },
+  { key: 'failed', label: 'Failed', color: '#ef4444' },
+  { key: 'all', label: 'All', color: '#8b949e' },
 ];
+
+const AUTO_CATEGORY_COLORS = {
+  active: '#3b82f6',
+  review: '#f59e0b',
+  failed: '#ef4444',
+  done: '#22c55e',
+};
 
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -49,19 +55,32 @@ export function createPanel(opts) {
   let autoTickets = [];
   let autoToken = 0;
   let autoTimer = 0;
+  let autoFetching = false;
 
   function tabsHtml() {
-    let buttons = '';
-    for (const item of TABS) {
-      buttons += '<button type="button" class="ide-hd-tab' + (tab === item.key ? ' active' : '') + '" data-act="tab" data-tab="' + item.key + '">' + item.label + '</button>';
-    }
-    return '<div class="ide-hd-tabs">' + buttons + '</div>';
+    return '<div class="ide-hd-tabs">' +
+      '<button type="button" class="ide-hd-tab' + (tab === 'functions' ? ' active' : '') + '" data-act="tab" data-tab="functions">Functions</button>' +
+      '<button type="button" class="ide-hd-tab' + (tab === 'board' ? ' active' : '') + '" data-act="tab" data-tab="board">Project board</button>' +
+      '<button type="button" class="ide-hd-tab' + (tab === 'automation' ? ' active' : '') + '" data-act="tab" data-tab="automation">Automation</button>' +
+    '</div>';
   }
 
   function mountBots() {
     el.querySelectorAll('.ide-hd-bot').forEach((slot) => {
       slot.replaceChildren(createBot(slot.dataset.bot, slot.dataset.mood, 38));
     });
+  }
+
+  function stopAutoPolling() {
+    if (autoTimer) {
+      clearInterval(autoTimer);
+      autoTimer = 0;
+    }
+  }
+
+  function startAutoPolling() {
+    stopAutoPolling();
+    autoTimer = setInterval(refreshAutomation, AUTO_POLL_MS);
   }
 
   function renderList() {
@@ -158,61 +177,132 @@ export function createPanel(opts) {
     renderBoardView();
   }
 
+  function autoCategory(ticket) {
+    try {
+      return categoryOf(ticket.state);
+    } catch (err) {
+      return 'done';
+    }
+  }
+
+  function autoStepLine(ticket) {
+    try {
+      const flow = computeSteps(ticket);
+      const step = flow.steps[flow.current];
+      return 'Step ' + (flow.current + 1) + ' of ' + flow.steps.length + ' \u00b7 ' + step.def.label;
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function autoRow(ticket) {
+    const category = autoCategory(ticket);
+    const color = AUTO_CATEGORY_COLORS[category] || '#8b949e';
+    let mood = 'idle';
+    try {
+      mood = botMood(ticket.state);
+    } catch (err) {
+      mood = 'idle';
+    }
+    let label = String(ticket.state || '');
+    try {
+      label = stateLabel(ticket.state);
+    } catch (err) {
+      label = String(ticket.state || '');
+    }
+    let ago = '';
+    try {
+      ago = timeAgo(ticket.updatedAt);
+    } catch (err) {
+      ago = '';
+    }
+    const parts = [ticket.repoName, autoStepLine(ticket), ago].filter(Boolean);
+    return '<div class="ide-hd-row" data-id="' + esc(ticket.id) + '" style="--bot:' + botColor(ticket.id) + '">' +
+      '<span class="ide-hd-bot" data-bot="' + esc(ticket.id) + '" data-mood="' + esc(mood) + '"></span>' +
+      '<div class="ide-hd-info">' +
+        '<div class="ide-hd-name">' + esc(ticket.title || ticket.repoName || ticket.id) + '</div>' +
+        '<div class="ide-hd-agent">' + esc(parts.join(' \u00b7 ')) + '</div>' +
+        (ticket.error ? '<div class="ide-hd-note">' + esc(ticket.error) + '</div>' : '') +
+      '</div>' +
+      '<span class="ide-hd-pill" style="--chip:' + color + '">' + esc(label) + '</span>' +
+    '</div>';
+  }
+
   function renderAutomationView() {
     editing = null;
-    const previous = el.querySelector('.ide-hd-list');
-    const scroll = previous ? previous.scrollTop : 0;
-    const view = automationViewHtml(autoTickets, autoFilter);
+    const sorted = autoTickets.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+    let chips = '';
+    for (const f of AUTO_FILTERS) {
+      const n = f.key === 'all' ? sorted.length : sorted.filter((t) => autoCategory(t) === f.key).length;
+      chips += '<button type="button" class="ide-hd-chip' + (f.key === autoFilter ? ' on' : '') + '" data-act="achip" data-filter="' + f.key + '" style="--chip:' + f.color + '">' +
+        esc(f.label) + '<span class="ide-hd-chip-count">' + n + '</span></button>';
+    }
+    const shown = autoFilter === 'all' ? sorted : sorted.filter((t) => autoCategory(t) === autoFilter);
+    let rows = '';
+    for (const t of shown) rows += autoRow(t);
+    const activeFilter = AUTO_FILTERS.find((f) => f.key === autoFilter);
+    const empty = sorted.length
+      ? 'Nothing in ' + (activeFilter ? activeFilter.label : 'this view') + '.'
+      : 'No automation tickets yet.';
     el.innerHTML =
       tabsHtml() +
-      '<div class="ide-hd-list">' + view.list + '</div>' +
+      '<div class="ide-hd-list">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
       '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
-      '<div class="ide-hd-chips">' + view.chips + '</div>' +
-      '<div class="ide-hd-foot"><button type="button" class="ide-hd-add" data-act="auto-page">Open Automation page</button></div>';
-    el.querySelector('.ide-hd-list').scrollTop = scroll;
+      '<div class="ide-hd-chips">' + chips + '</div>';
     mountBots();
   }
 
-  async function renderAutomation(silent) {
-    editing = null;
-    const token = ++autoToken;
-    if (!silent) {
-      el.innerHTML = tabsHtml() + '<div class="ide-hd-list"><div class="ide-hd-empty">Loading automation...</div></div>';
-    }
+  async function fetchAutomation() {
+    const api = window.electronAPI && window.electronAPI.automationTickets;
+    if (!api || typeof api.list !== 'function') throw new Error('Automation tool is not available.');
+    const res = await api.list({});
+    if (!res || !res.ok) throw new Error((res && res.error) || 'Could not load tickets.');
+    autoTickets = Array.isArray(res.tickets) ? res.tickets : [];
+  }
+
+  async function refreshAutomation() {
+    if (autoFetching || tab !== 'automation' || el.hidden || editing) return;
+    autoFetching = true;
     try {
-      const tickets = await loadAutomationTickets();
-      if (token !== autoToken) return;
-      autoTickets = tickets;
+      await fetchAutomation();
       msg = '';
       msgWarn = false;
     } catch (err) {
-      if (token !== autoToken) return;
-      msg = err && err.message ? err.message : 'Could not load automation tickets.';
+      msg = err && err.message ? err.message : 'Could not load tickets.';
       msgWarn = true;
+    } finally {
+      autoFetching = false;
     }
-    if (tab !== 'automation' || editing) return;
+    if (tab !== 'automation' || el.hidden || editing) return;
     renderAutomationView();
   }
 
-  function isAutomationVisible() {
-    return !el.hidden && tab === 'automation' && !editing;
-  }
-
-  function scheduleAutomationRefresh() {
-    if (autoTimer || !isAutomationVisible()) return;
-    autoTimer = setTimeout(() => {
-      autoTimer = 0;
-      if (isAutomationVisible()) renderAutomation(true);
-    }, 300);
+  async function renderAutomation() {
+    editing = null;
+    const token = ++autoToken;
+    el.innerHTML = tabsHtml() + '<div class="ide-hd-list"><div class="ide-hd-empty">Loading automations...</div></div>';
+    try {
+      await fetchAutomation();
+      msg = '';
+      msgWarn = false;
+    } catch (err) {
+      msg = err && err.message ? err.message : 'Could not load tickets.';
+      msgWarn = true;
+    }
+    if (token !== autoToken || tab !== 'automation' || editing) return;
+    renderAutomationView();
+    startAutoPolling();
   }
 
   function render() {
+    stopAutoPolling();
     if (tab === 'board') renderBoard();
-    else if (tab === 'automation') renderAutomation(false);
+    else if (tab === 'automation') renderAutomation();
     else renderList();
   }
 
   function renderEditor(fn, isNew) {
+    stopAutoPolling();
     editing = { fn, isNew };
     el.innerHTML =
       '<div class="ide-hd-head">' + (isNew ? 'New function' : 'Edit function') + '</div>' +
@@ -298,11 +388,6 @@ export function createPanel(opts) {
     }
   }
 
-  function openAutomationPage(ticketId) {
-    opts.onClose();
-    document.dispatchEvent(new CustomEvent('automation:open', { detail: { ticketId: ticketId || '' } }));
-  }
-
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -310,7 +395,8 @@ export function createPanel(opts) {
     const row = b.closest('[data-id]');
     const id = row ? row.dataset.id : '';
     if (act === 'tab') {
-      tab = TABS.some((item) => item.key === b.dataset.tab) ? b.dataset.tab : 'functions';
+      const next = b.dataset.tab;
+      tab = next === 'board' || next === 'automation' ? next : 'functions';
       msg = '';
       msgWarn = false;
       render();
@@ -323,17 +409,9 @@ export function createPanel(opts) {
       renderBoardView();
       return;
     }
-    if (act === 'auto-chip') {
-      autoFilter = b.dataset.status;
+    if (act === 'achip') {
+      autoFilter = b.dataset.filter || 'active';
       renderAutomationView();
-      return;
-    }
-    if (act === 'auto-view') {
-      openAutomationPage(id);
-      return;
-    }
-    if (act === 'auto-page') {
-      openAutomationPage('');
       return;
     }
     if (act === 'move') {
@@ -386,9 +464,6 @@ export function createPanel(opts) {
     }
   });
 
-  onTicketEvent(scheduleAutomationRefresh);
-  setInterval(scheduleAutomationRefresh, AUTO_REFRESH_MS);
-
   renderList();
 
   return {
@@ -400,6 +475,7 @@ export function createPanel(opts) {
     },
     close: () => {
       el.hidden = true;
+      stopAutoPolling();
     },
   };
 }
