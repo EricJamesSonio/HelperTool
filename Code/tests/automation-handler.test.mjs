@@ -547,3 +547,15 @@ test('duplicate delivery of a Researcher reply is processed only once', async ()
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+test('a reply that only describes the screenshot and asks what to do resends the task', async () => {
+  const { handler, ticket, calls } = harness({
+    images: [{ name: 'screen.png', mimeType: 'image/png', size: 12 }],
+  });
+  await handler.handleEvent({
+    ticketId: ticket.id,
+    kind: 'reply',
+    text: 'I can see your IDE with no file open. What would you like help with? You can send a screenshot of an error.',
+  });
+  assert.equal(ticket.state, 'prompting');
+  assert.equal(calls[0].mode, 'send_retry');
+});
