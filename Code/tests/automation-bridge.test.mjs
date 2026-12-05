@@ -76,12 +76,12 @@ test('bridge does not retry permanent client errors', async () => {
     sleep: async () => {},
     fetch: async () => {
       requests += 1;
-      return { ok: false, status: 409, text: async () => '{"ok":false,"reason":"not_waiting"}' };
+      return { ok: false, status: 409, text: async () => '{"ok":false,"reason":"job_closed"}' };
     },
   });
   await assert.rejects(() => client.post('/jobs/ticket/next', { mode: 'send_followup' }), (err) => {
     assert.equal(err.status, 409);
-    assert.equal(err.body.reason, 'not_waiting');
+    assert.equal(err.body.reason, 'job_closed');
     return true;
   });
   assert.equal(requests, 1);
@@ -102,6 +102,26 @@ test('bridge does not retry permanent client errors', async () => {
   });
   await assert.rejects(() => legacyServer.post('/jobs/ticket/next', { mode: 'send_followup' }));
   assert.equal(applicationRequests, 1);
+});
+
+test('bridge retries a not_waiting reply on the next-command route', async () => {
+  let requests = 0;
+  const client = bridgeClient.createClient({
+    getPort: () => 5123,
+    getToken: () => 'token',
+    sleep: async () => {},
+    retries: 3,
+    fetch: async () => {
+      requests += 1;
+      return { ok: false, status: 409, text: async () => '{"ok":false,"reason":"not_waiting"}' };
+    },
+  });
+  await assert.rejects(() => client.post('/jobs/ticket/next', { mode: 'send_followup' }), (err) => {
+    assert.equal(err.status, 409);
+    assert.equal(err.body.reason, 'not_waiting');
+    return true;
+  });
+  assert.equal(requests, 4);
 });
 
 test('output-results parsing reports a truncated file block', () => {
@@ -147,12 +167,9 @@ test('automation prompt includes HelperTool context, repository scope and respon
   });
   assert.equal(claudePrompt.startsWith('/code-output-strict'), false);
   assert.match(claudePrompt, /Apply the Claude skill `\/code-output-strict`/);
-  assert.match(claudePrompt, /surgical targets must be named AST nodes/);
-  assert.match(claudePrompt, /You are the coding agent working through HelperTool/);
   assert.match(claudePrompt, /Repository root path: C:\\work\\sample project/);
   assert.match(claudePrompt, /repo=sample%20project/);
-  assert.match(claudePrompt, /TICKET WORKFLOW PROTOCOL/);
-  assert.ok(claudePrompt.includes('^|output-results|^'));
+  assert.match(claudePrompt, /USER TASK\nAdd a feature\./);
 
   const deepseekPrompt = await buildAutomationPrompt({
     id: 'tkt_deepseek',
@@ -162,6 +179,11 @@ test('automation prompt includes HelperTool context, repository scope and respon
     serviceId: 'deepseek',
   });
   assert.equal(deepseekPrompt.startsWith('/code-output-strict'), false);
+  assert.match(deepseekPrompt, /You are the coding agent working through HelperTool/);
+  assert.match(deepseekPrompt, /surgical targets must be named AST nodes/);
+  assert.match(deepseekPrompt, /Repository root path: C:\\work\\sample/);
+  assert.match(deepseekPrompt, /TICKET WORKFLOW PROTOCOL/);
+  assert.ok(deepseekPrompt.includes('^|output-results|^'));
 });
 
 test('ticket store persists, transitions and filters tickets', () => {
