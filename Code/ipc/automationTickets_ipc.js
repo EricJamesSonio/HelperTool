@@ -7,12 +7,14 @@ const flowHistory = require('../utils/flowHistory');
 const ticketStore = require('../utils/ticketStore');
 const promptTemplates = require('../utils/promptTemplates');
 const { buildAutomationPrompt } = require('../utils/automationPrompt');
+const { createAutomationRecovery } = require('../utils/automationRecovery');
 
 const TERMINAL_TICKET_STATES = new Set(['done', 'failed', 'cancelled']);
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const STARTUP_RECONCILE_DELAY_MS = 4000;
 const jobsClient = bridgeClient.createClient({ timeoutMs: 120000, retries: 1 });
 
 function lastUsedOf(project) {
@@ -41,6 +43,14 @@ function sanitizeImages(raw) {
   });
 }
 
+function bridgeReason(err) {
+  const body = err && err.body;
+  if (body && typeof body === 'object' && typeof body.reason === 'string' && body.reason) {
+    return body.reason;
+  }
+  return '';
+}
+
 function register({ app, config, getMainWindow, send, automationHandler }) {
   ticketStore.init(app);
   flowHistory.init(app);
@@ -50,6 +60,38 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
     if (ticket && typeof send === 'function') send('automation:ticket', ticket);
     return ticket;
   };
+
+  const recovery = createAutomationRecovery({
+    store: ticketStore,
+    client: bridgeClient,
+    publish,
+    replay: (event) => {
+      if (!automationHandler || typeof automationHandler.handleEvent !== 'function') {
+        return Promise.resolve({ ok: true, ignored: true });
+      }
+      return automationHandler.handleEvent(event, { replay: true });
+    },
+  });
+
+  const startupTimer = setTimeout(() => {
+    recovery.reconcileTickets().then((summary) => {
+      if (summary && summary.checked) {
+        console.log('[Bridge] startup reconcile: checked=' + summary.checked
+          + ' adopted=' + summary.adopted + ' failed=' + summary.failed + ' skipped=' + summary.skipped);
+      }
+    }).catch((err) => {
+      console.error('[Bridge] startup reconcile failed:', err && err.message);
+    });
+  }, STARTUP_RECONCILE_DELAY_MS);
+  if (startupTimer && typeof startupTimer.unref === 'function') startupTimer.unref();
+
+  ipcMain.handle('automationTickets:reconcile', async () => {
+    try {
+      return { ok: true, summary: await recovery.reconcileTickets() };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : 'reconcile_failed' };
+    }
+  });
 
   ipcMain.handle('automationPrompts:list', () => ({
     ok: true,
@@ -106,6 +148,14 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
     let ticket;
     try {
       const images = sanitizeImages(input && input.images);
+      const health = await recovery.ensureResearcherReady();
+      if (health && health.ok === false) {
+        return {
+          ok: false,
+          error: health.message || health.reason || 'Researcher not running',
+          ticket: null,
+        };
+      }
       const ticketInput = Object.assign({}, input || {}, {
         images: images.map(({ name, mimeType, size }) => ({ name, mimeType, size })),
       });
@@ -113,16 +163,30 @@ function register({ app, config, getMainWindow, send, automationHandler }) {
       ticketStore.transition(ticket.id, 'draft', 'queued', 'submitted');
       publish(ticket.id);
       const prompt = await buildAutomationPrompt(ticket);
-      const result = await jobsClient.post('/jobs', {
+      let result;
+      try {
+        result = await jobsClient.post('/jobs', {
 
-        ticketId: ticket.id,
-        repoPath: ticket.repoPath,
-        repoName: ticket.repoName,
-        prompt,
+          ticketId: ticket.id,
+          repoPath: ticket.repoPath,
+          repoName: ticket.repoName,
+          prompt,
 
-        accountId: ticket.accountId,
-        images,
-      });
+          accountId: ticket.accountId,
+          images,
+        });
+      } catch (err) {
+        const reason = bridgeReason(err);
+        if (reason) throw new Error(reason);
+        const reconciled = await recovery.reconcileCreate(ticket.id);
+        if (!reconciled.ok) {
+          throw new Error(reconciled.reason === 'job_missing'
+            ? 'researcher_create_not_confirmed'
+            : (err && err.message) || 'researcher_unreachable');
+        }
+        ticketStore.log(ticket.id, 'info', 'The create response was lost; adopted the job that Researcher already started.');
+        result = { ok: true, adopted: true };
+      }
       if (!result || result.ok !== true) {
         throw new Error((result && result.reason) || 'researcher_rejected_job');
       }
