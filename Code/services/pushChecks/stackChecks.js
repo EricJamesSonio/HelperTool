@@ -6,19 +6,38 @@ const { RESULT_FILE } = require('../consoleEnv');
 
 const WIN = process.platform === 'win32';
 const KIND_ORDER = ['lint', 'typecheck', 'test', 'build'];
-const IGNORE = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'bin', 'obj', 'venv', 'env', '__pycache__', 'storage', 'coverage', 'out']);
+const IGNORE = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'bin', 'obj', 'venv', 'env', '__pycache__', 'storage', 'coverage', 'out', 'deps', '_build']);
 const COUNT_SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'coverage', 'out', 'target']);
 const GROUPS = ['apps', 'packages', 'services', 'libs', 'modules', 'projects'];
-const MARKERS = new Set(['package.json', 'composer.json', 'pyproject.toml', 'requirements.txt', 'Pipfile', 'setup.py', 'manage.py', 'go.mod', 'Cargo.toml', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Gemfile']);
+const MARKERS = new Set([
+  'package.json',
+  'composer.json',
+  'pyproject.toml',
+  'requirements.txt',
+  'Pipfile',
+  'setup.py',
+  'manage.py',
+  'go.mod',
+  'Cargo.toml',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts',
+  'Gemfile',
+  'pubspec.yaml',
+  'mix.exs',
+]);
 const TEST_FILE_RE = /\.(test|spec|e2e-spec|e2e-test)\.[cm]?[jt]sx?$/;
 const DOC_RE = /\.(md|mdx|txt|png|jpe?g|gif|svg|ico|webp|pdf|csv)$/i;
 const SKIP_PREFIX = /^(\.github|\.husky|\.vscode|docs)\//;
+const TOOL_TTL_MS = 30000;
 const PMS = {
   npm: { run: 'npm run ', exec: 'npx --no-install ' },
   pnpm: { run: 'pnpm run ', exec: 'pnpm exec ' },
   yarn: { run: 'yarn run ', exec: 'yarn ' },
   bun: { run: 'bun run ', exec: 'bunx ' },
 };
+
+const toolCache = new Map();
 
 function listDir(dir) {
   try {
@@ -58,6 +77,38 @@ function safe(fn, ...args) {
   } catch (e) {
     return null;
   }
+}
+
+function findOnPath(bin) {
+  const dirs = String(process.env.PATH || process.env.Path || '')
+    .split(path.delimiter)
+    .filter(Boolean);
+  const exts = WIN
+    ? String(process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM')
+        .split(';')
+        .filter(Boolean)
+        .map((e) => e.toLowerCase())
+        .concat([''])
+    : [''];
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      if (fs.existsSync(path.join(dir, bin + ext))) return true;
+    }
+  }
+  return false;
+}
+
+function hasTool(bin) {
+  const hit = toolCache.get(bin);
+  if (hit && Date.now() - hit.at < TOOL_TTL_MS) return hit.found;
+  const found = findOnPath(bin);
+  toolCache.set(bin, { found, at: Date.now() });
+  return found;
+}
+
+function missingTool(bin, label) {
+  if (hasTool(bin)) return '';
+  return (label || bin) + ' was not found on PATH (looked for "' + bin + '"). Install it or add it to PATH to run this check.';
 }
 
 function hasMarker(dir) {
@@ -129,6 +180,7 @@ function nodeStacks(deps) {
   if (deps.svelte || deps['@sveltejs/kit']) list.push('Svelte');
   if (deps.astro) list.push('Astro');
   if (deps.electron) list.push('Electron');
+  if (!list.length && deps.vite) list.push('Vite');
   if (!list.length) list.push(deps.typescript ? 'TypeScript' : 'Node.js');
   return list;
 }
@@ -139,13 +191,16 @@ function nodeChecks(dir, root) {
   const scripts = pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
   const deps = Object.assign({}, pkg.dependencies, pkg.devDependencies);
   const pm = pmFor(dir, root);
+  const laravel = has(dir, 'artisan');
   const stacks = nodeStacks(deps);
-  const skip = has(dir, 'node_modules') || has(root, 'node_modules') ? '' : 'Dependencies are not installed (node_modules was not found).';
+  const stackName = laravel ? 'Laravel assets (' + stacks[0] + ')' : stacks[0];
+  const depsSkip = has(dir, 'node_modules') || has(root, 'node_modules') ? '' : 'Dependencies are not installed (node_modules was not found).';
+  const skip = depsSkip || missingTool(pm, pm);
   const names = fileNamesOf(dir);
   const checks = [];
   const script = (n) => (typeof scripts[n] === 'string' && scripts[n].trim() ? scripts[n] : '');
   const add = (kind, title, command, extra) => {
-    checks.push(Object.assign({ kind, title, command, tool: 'node', stack: stacks[0], skip }, extra || {}));
+    checks.push(Object.assign({ kind, title, command, tool: 'node', stack: stackName, skip }, extra || {}));
   };
 
   const lintName = ['lint:ci', 'lint:check', 'lint'].find(script);
@@ -186,10 +241,10 @@ function nodeChecks(dir, root) {
   const buildName = ['build:ci', 'build'].find(script);
   if (buildName) {
     const heavy = !!(deps.next || deps.nuxt);
-    add('build', 'Build', run(pm, buildName), { heavy });
+    add('build', laravel ? 'Assets build (Vite)' : 'Build', run(pm, buildName), { heavy });
   }
 
-  return { checks, stacks };
+  return { checks, stacks: laravel ? ['Vite assets'] : stacks };
 }
 
 function phpChecks(dir) {
@@ -197,11 +252,19 @@ function phpChecks(dir) {
   if (!composer) return null;
   const req = Object.assign({}, composer.require, composer['require-dev']);
   const scripts = composer.scripts && typeof composer.scripts === 'object' ? composer.scripts : {};
-  const laravel = !!req['laravel/framework'] || has(dir, 'artisan');
+  const hasArtisan = has(dir, 'artisan');
+  const laravel = !!req['laravel/framework'] || hasArtisan;
   const stack = laravel ? 'Laravel' : req['symfony/framework-bundle'] ? 'Symfony' : 'PHP';
-  const skip = has(dir, 'vendor') ? '' : 'Dependencies are not installed (vendor was not found).';
+  const phpMissing = missingTool('php', 'PHP');
+  const composerMissing = missingTool('composer', 'Composer');
+  const vendorSkip = has(dir, 'vendor') ? '' : 'Dependencies are not installed (vendor was not found). Run composer install.';
+  const baseSkip = phpMissing || vendorSkip;
   const checks = [];
-  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'php', stack, skip });
+  const add = (kind, title, command, skip) => {
+    checks.push({ kind, title, command, tool: 'php', stack, skip: skip === undefined ? baseSkip : skip });
+  };
+
+  add('lint', 'Composer validate', 'composer validate --no-check-publish --no-interaction', composerMissing);
 
   if (req['laravel/pint']) {
     add('lint', 'Pint', 'php vendor/bin/pint --test');
@@ -209,7 +272,7 @@ function phpChecks(dir) {
     add('lint', 'PHP_CodeSniffer', 'php vendor/bin/phpcs');
   } else {
     const name = ['lint', 'cs-check', 'phpcs', 'cs'].find((n) => scripts[n]);
-    if (name) add('lint', 'Composer ' + name, 'composer run-script ' + name);
+    if (name) add('lint', 'Composer ' + name, 'composer run-script ' + name, composerMissing || vendorSkip);
   }
 
   if (has(dir, 'phpstan.neon') || has(dir, 'phpstan.neon.dist') || req['phpstan/phpstan'] || req['larastan/larastan'] || req['nunomaduro/larastan']) {
@@ -219,9 +282,13 @@ function phpChecks(dir) {
   }
 
   if (has(dir, 'tests')) {
-    if (laravel && has(dir, 'artisan')) add('test', 'Tests (artisan)', 'php artisan test');
+    if (laravel && hasArtisan) add('test', 'Tests (artisan)', 'php artisan test');
     else if (req['pestphp/pest']) add('test', 'Pest', 'php vendor/bin/pest');
     else if (req['phpunit/phpunit']) add('test', 'PHPUnit', 'php vendor/bin/phpunit');
+  }
+
+  if (laravel && hasArtisan) {
+    add('build', 'Laravel boot and routes (artisan route:list)', 'php artisan route:list --no-interaction');
   }
 
   return { checks, stacks: [stack] };
@@ -238,11 +305,14 @@ function pythonChecks(dir) {
     .join('\n')
     .toLowerCase();
   const prefix = has(dir, 'poetry.lock') ? 'poetry run ' : has(dir, 'uv.lock') ? 'uv run ' : '';
-  const py = prefix + (WIN ? 'python' : 'python3');
+  const pyBin = WIN ? 'python' : 'python3';
+  const py = prefix + pyBin;
+  const toolBin = prefix ? prefix.trim().split(' ')[0] : pyBin;
+  const skip = missingTool(toolBin, prefix ? toolBin : 'Python');
   const django = has(dir, 'manage.py');
   const stack = django ? 'Django' : text.includes('fastapi') ? 'FastAPI' : text.includes('flask') ? 'Flask' : 'Python';
   const checks = [];
-  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'python', stack, skip: '' });
+  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'python', stack, skip });
 
   if (text.includes('ruff') || has(dir, 'ruff.toml') || has(dir, '.ruff.toml')) add('lint', 'Ruff', py + ' -m ruff check .');
   else if (text.includes('flake8')) add('lint', 'Flake8', py + ' -m flake8');
@@ -254,13 +324,15 @@ function pythonChecks(dir) {
   else if (django) add('test', 'Tests (Django)', py + ' manage.py test');
 
   if (django) add('build', 'Django check', py + ' manage.py check');
+  else add('build', 'Syntax check (compileall)', py + ' -m compileall -q -x "(venv|node_modules|site-packages)" .');
 
   return { checks, stacks: [stack] };
 }
 
 function goChecks(dir) {
   if (!has(dir, 'go.mod')) return null;
-  const mk = (kind, title, command) => ({ kind, title, command, tool: 'go', stack: 'Go', skip: '' });
+  const skip = missingTool('go', 'Go');
+  const mk = (kind, title, command) => ({ kind, title, command, tool: 'go', stack: 'Go', skip });
   return {
     stacks: ['Go'],
     checks: [mk('typecheck', 'go vet', 'go vet ./...'), mk('test', 'go test', 'go test ./...'), mk('build', 'go build', 'go build ./...')],
@@ -269,7 +341,8 @@ function goChecks(dir) {
 
 function rustChecks(dir) {
   if (!has(dir, 'Cargo.toml')) return null;
-  const mk = (kind, title, command) => ({ kind, title, command, tool: 'rust', stack: 'Rust', skip: '' });
+  const skip = missingTool('cargo', 'Cargo (Rust)');
+  const mk = (kind, title, command) => ({ kind, title, command, tool: 'rust', stack: 'Rust', skip });
   return {
     stacks: ['Rust'],
     checks: [mk('typecheck', 'cargo check', 'cargo check'), mk('test', 'cargo test', 'cargo test')],
@@ -278,7 +351,8 @@ function rustChecks(dir) {
 
 function dotnetChecks(dir) {
   if (!fileNamesOf(dir).some((n) => /\.(sln|slnx|csproj)$/i.test(n))) return null;
-  const mk = (kind, title, command) => ({ kind, title, command, tool: 'dotnet', stack: '.NET', skip: '' });
+  const skip = missingTool('dotnet', '.NET SDK');
+  const mk = (kind, title, command) => ({ kind, title, command, tool: 'dotnet', stack: '.NET', skip });
   return {
     stacks: ['.NET'],
     checks: [mk('build', 'dotnet build', 'dotnet build --nologo -v q'), mk('test', 'dotnet test', 'dotnet test --nologo -v q')],
@@ -286,19 +360,23 @@ function dotnetChecks(dir) {
 }
 
 function javaChecks(dir) {
-  const mk = (stack, kind, title, command) => ({ kind, title, command, tool: 'java', stack, skip: '' });
+  const mk = (stack, skip, kind, title, command) => ({ kind, title, command, tool: 'java', stack, skip });
   if (has(dir, 'pom.xml')) {
-    const mvn = has(dir, 'mvnw') ? (WIN ? 'mvnw' : './mvnw') : 'mvn';
+    const wrapper = has(dir, 'mvnw');
+    const mvn = wrapper ? (WIN ? 'mvnw' : './mvnw') : 'mvn';
+    const skip = wrapper ? '' : missingTool('mvn', 'Maven');
     return {
       stacks: ['Maven'],
-      checks: [mk('Maven', 'test', 'Tests (Maven)', mvn + ' -B -ntp test'), mk('Maven', 'build', 'Package (Maven)', mvn + ' -B -ntp -DskipTests package')],
+      checks: [mk('Maven', skip, 'test', 'Tests (Maven)', mvn + ' -B -ntp test'), mk('Maven', skip, 'build', 'Package (Maven)', mvn + ' -B -ntp -DskipTests package')],
     };
   }
   if (has(dir, 'build.gradle') || has(dir, 'build.gradle.kts')) {
-    const gradle = has(dir, 'gradlew') ? (WIN ? 'gradlew' : './gradlew') : 'gradle';
+    const wrapper = has(dir, 'gradlew');
+    const gradle = wrapper ? (WIN ? 'gradlew' : './gradlew') : 'gradle';
+    const skip = wrapper ? '' : missingTool('gradle', 'Gradle');
     return {
       stacks: ['Gradle'],
-      checks: [mk('Gradle', 'test', 'Tests (Gradle)', gradle + ' test'), mk('Gradle', 'build', 'Build (Gradle)', gradle + ' build -x test')],
+      checks: [mk('Gradle', skip, 'test', 'Tests (Gradle)', gradle + ' test'), mk('Gradle', skip, 'build', 'Build (Gradle)', gradle + ' build -x test')],
     };
   }
   return null;
@@ -308,12 +386,39 @@ function rubyChecks(dir) {
   if (!has(dir, 'Gemfile')) return null;
   const text = readText(path.join(dir, 'Gemfile')).toLowerCase();
   const stack = text.includes('rails') ? 'Rails' : 'Ruby';
+  const skip = missingTool('bundle', 'Bundler (Ruby)');
   const checks = [];
-  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'ruby', stack, skip: '' });
+  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'ruby', stack, skip });
   if (text.includes('rubocop')) add('lint', 'RuboCop', 'bundle exec rubocop');
   if (text.includes('rspec')) add('test', 'RSpec', 'bundle exec rspec');
   else if (text.includes('rails')) add('test', 'Rails tests', 'bundle exec rails test');
   return { checks, stacks: [stack] };
+}
+
+function dartChecks(dir) {
+  if (!has(dir, 'pubspec.yaml')) return null;
+  const flutter = /^\s*flutter\s*:/m.test(readText(path.join(dir, 'pubspec.yaml')));
+  const bin = flutter ? 'flutter' : 'dart';
+  const stack = flutter ? 'Flutter' : 'Dart';
+  const skip = missingTool(bin, stack);
+  const checks = [];
+  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'dart', stack, skip });
+  add('typecheck', stack + ' analyze', bin + ' analyze');
+  if (has(dir, 'test')) add('test', 'Tests (' + bin + ')', bin + ' test');
+  return { checks, stacks: [stack] };
+}
+
+function elixirChecks(dir) {
+  if (!has(dir, 'mix.exs')) return null;
+  const toolSkip = missingTool('mix', 'Elixir (mix)');
+  const depsSkip = has(dir, 'deps') ? '' : 'Dependencies are not installed (deps was not found). Run mix deps.get.';
+  const skip = toolSkip || depsSkip;
+  const checks = [];
+  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'elixir', stack: 'Elixir', skip });
+  add('lint', 'mix format (check)', 'mix format --check-formatted');
+  add('build', 'mix compile', 'mix compile --warnings-as-errors');
+  if (has(dir, 'test')) add('test', 'Tests (mix)', 'mix test');
+  return { checks, stacks: ['Elixir'] };
 }
 
 function detectProject(repoPath, rel) {
@@ -327,6 +432,8 @@ function detectProject(repoPath, rel) {
     safe(dotnetChecks, dir),
     safe(javaChecks, dir),
     safe(rubyChecks, dir),
+    safe(dartChecks, dir),
+    safe(elixirChecks, dir),
   ].filter(Boolean);
   const checks = [];
   const stacks = [];
@@ -361,4 +468,4 @@ function assignFiles(projects, files) {
   return projects.filter((p) => picked.has(p.rel));
 }
 
-module.exports = { detectProjects, assignFiles, countTestFiles, KIND_ORDER };
+module.exports = { detectProjects, assignFiles, countTestFiles, missingTool, KIND_ORDER };
