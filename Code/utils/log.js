@@ -1,4 +1,4 @@
-const ALLOWED_LOG = new Set(['[Main]', '[Tray]', '[Docignore]', '[DocIgnore]']);
+const ALLOWED_LOG = new Set(['[Main]', '[Tray]', '[Docignore]', '[DocIgnore]', '[Bridge]', '[BridgeAudit]']);
 const BLOCKED_ERROR = '[ErrorCop] processOutput failed';
 
 let installed = false;

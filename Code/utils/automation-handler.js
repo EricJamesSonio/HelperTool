@@ -8,6 +8,7 @@ const flowHistory = require('./flowHistory');
 const ticketStore = require('./ticketStore');
 const bridgeClient = require('./bridgeClient');
 const { buildAutomationPrompt } = require('./automationPrompt');
+const { wrapAuditedClient, audit } = require('./bridgeAudit');
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_SEND_BYTES = 1800 * 1024;
@@ -16,6 +17,7 @@ const MAX_PROGRESS_REPLIES = 3;
 const MAX_IMAGE_PROMPT_RECOVERIES = 1;
 const MAX_REVIEW_FOLLOWUP_CHARS = 100000;
 const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
+
 let processorPromise;
 
 function isSyntaxNote(value) {
@@ -88,7 +90,7 @@ function unreadableFilesReason(requestedPaths, missing) {
 
 function createAutomationHandler(ctx) {
   const store = ctx.ticketStore || ticketStore;
-  const client = ctx.bridgeClient || bridgeClient;
+  const client = wrapAuditedClient(ctx.bridgeClient || bridgeClient);
   const seeder = ctx.fileSeeder || fileSeeder;
   const history = ctx.flowHistory || flowHistory;
   const send = typeof ctx.send === 'function' ? ctx.send : () => {};
@@ -97,6 +99,7 @@ function createAutomationHandler(ctx) {
   const inFlightEvents = new Map();
   const followupsInFlight = new Set();
   const promptRetriesInFlight = new Set();
+  let recoveryInstance = null;
 
   function followupErrorMessage(err) {
     let detail = '';
@@ -673,23 +676,76 @@ function createAutomationHandler(ctx) {
     return { ok: true, ignored: true };
   }
 
-  async function handleEvent(body) {
+  function getRecovery() {
+    if (!recoveryInstance) {
+      const { createAutomationRecovery } = require('./automationRecovery');
+      recoveryInstance = createAutomationRecovery({
+        store,
+        client,
+        publish,
+        replay: (event) => handleEvent(event, { replay: true }),
+      });
+    }
+    return recoveryInstance;
+  }
+
+  function recordDiagnostic(body, ticket) {
+    const code = String(body.code || 'diagnostic').slice(0, 80);
+    const parts = [];
+    for (const key of ['detail', 'attempt', 'method', 'textLen', 'chips', 'attachments']) {
+      if (body[key] !== undefined && body[key] !== '') parts.push(key + '=' + String(body[key]).slice(0, 200));
+    }
+    const text = parts.join(' ');
+    const patch = { imageDiagnostic: code };
+    if (code === 'post_send_text_missing') patch.imagePromptRecoveryCount = MAX_IMAGE_PROMPT_RECOVERIES;
+    store.update(ticket.id, patch);
+    store.log(ticket.id, 'warn', 'Researcher diagnostic ' + code + (text ? ': ' + text : ''));
+    if (typeof store.addTimeline === 'function') {
+      store.addTimeline(ticket.id, {
+        kind: 'status',
+        title: 'Researcher diagnostic: ' + code,
+        text,
+      });
+    }
+    publish(ticket.id);
+    return Promise.resolve({ ok: true });
+  }
+
+  async function handleEvent(body, options) {
     if (!body || typeof body.ticketId !== 'string' || typeof body.kind !== 'string') {
       throw new Error('invalid_event');
     }
-    const ticket = store.get(body.ticketId);
+    let ticket = store.get(body.ticketId);
     if (!ticket) throw new Error('ticket_not_found');
     const eventId = typeof body.eventId === 'string' ? body.eventId : '';
     if (eventId.length > 128) throw new Error('invalid_event_id');
+    const replaying = !!options && options.replay === true;
+    audit('event_in', {
+      ticketId: body.ticketId,
+      jobId: body.jobId,
+      eventId,
+      seq: Number.isFinite(body.seq) ? body.seq : undefined,
+      kind: body.kind,
+      replay: replaying,
+    });
+    if (!replaying && getRecovery().hasGap(ticket, body)) {
+      await getRecovery().resyncEvents(ticket.id);
+      ticket = store.get(ticket.id) || ticket;
+    }
     if (eventId && Array.isArray(ticket.processedEventIds) && ticket.processedEventIds.includes(eventId)) {
+      getRecovery().advanceSeq(ticket.id, body);
       return { ok: true, duplicate: true };
     }
     const key = eventId ? ticket.id + ':' + eventId : '';
     if (key && inFlightEvents.has(key)) return inFlightEvents.get(key);
-    const processing = processEvent(body, ticket).then((result) => {
+    const work = body.kind === 'diagnostic'
+      ? recordDiagnostic(body, ticket)
+      : processEvent(body, ticket);
+    const processing = work.then((result) => {
       if (eventId && typeof store.recordProcessedEvent === 'function') {
         store.recordProcessedEvent(ticket.id, eventId);
       }
+      getRecovery().advanceSeq(ticket.id, body);
       return result;
     }).finally(() => {
       if (key) inFlightEvents.delete(key);

@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const bridgeToken = require('./bridge-token');
 
 const VERSION = '0.1.0';
-const MAX_BODY = 5 * 1024 * 1024;
+const MAX_BODY = 64 * 1024 * 1024;
 
 function json(res, code, payload) {
   const body = JSON.stringify(payload);
@@ -17,6 +17,17 @@ function json(res, code, payload) {
     'cache-control': 'no-store',
   });
   res.end(body);
+}
+
+function describeError(err) {
+  const message = err && err.message ? err.message : 'server_error';
+  if (message === 'invalid_event' || message === 'reply_text_required'
+    || message === 'invalid_event_id' || message === 'invalid_json') {
+    return { status: 400, reason: message, retryable: false };
+  }
+  if (message === 'body_too_large') return { status: 413, reason: message, retryable: false };
+  if (message === 'ticket_not_found') return { status: 404, reason: message, retryable: false };
+  return { status: 500, reason: message, retryable: true };
 }
 
 function readBody(req) {
@@ -65,14 +76,19 @@ function createFlowServer(ctx) {
       }
 
       if (!tokenMatches(req.headers['x-local-token'], bridgeToken.getToken())) {
-        return json(res, 401, { error: 'unauthorized' });
+        return json(res, 401, { ok: false, reason: 'unauthorized', retryable: false, error: 'unauthorized' });
       }
 
       if (req.method === 'POST' && url.pathname === '/event') {
         const body = await readBody(req);
-        if (typeof ctx.handleEvent !== 'function') return json(res, 503, { error: 'handler_unavailable' });
+        if (typeof ctx.handleEvent !== 'function') {
+          return json(res, 503, {
+            ok: false, reason: 'handler_unavailable', retryable: true, error: 'handler_unavailable',
+          });
+        }
         const result = await ctx.handleEvent(body);
-        return json(res, 200, result || { ok: true });
+        const accepted = body && Number.isFinite(body.seq) ? { seq: body.seq } : {};
+        return json(res, 200, Object.assign({ ok: true }, result || {}, accepted));
       }
 
       if (req.method === 'POST' && url.pathname === '/read-files') {
@@ -94,12 +110,15 @@ function createFlowServer(ctx) {
         return json(res, 200, { files });
       }
 
-      return json(res, 404, { error: 'not_found' });
+      return json(res, 404, { ok: false, reason: 'not_found', retryable: false, error: 'not_found' });
     } catch (err) {
-      const message = err && err.message ? err.message : 'server_error';
-      const code = message === 'invalid_event' || message === 'reply_text_required' ? 400
-        : message === 'ticket_not_found' ? 404 : 500;
-      return json(res, code, { error: message });
+      const described = describeError(err);
+      return json(res, described.status, {
+        ok: false,
+        reason: described.reason,
+        retryable: described.retryable,
+        error: described.reason,
+      });
     }
   });
 

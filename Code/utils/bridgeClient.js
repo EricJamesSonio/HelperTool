@@ -4,6 +4,7 @@ const bridgeToken = require('./bridge-token');
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_RETRIES = 3;
 const RETRY_DELAY_MS = 250;
+const EXPECTED_BRIDGE = 'researcher/v1';
 const ROUTE_TIMEOUTS_MS = [
   [/\/resume$/, 90000],
   [/\/retry-prompt$/, 30000],
@@ -27,7 +28,11 @@ function createClient(opts = {}) {
   const sleep = opts.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
 
   function isApplicationError(data) {
-    if (!data || typeof data.error !== 'string') return false;
+    if (!data || typeof data !== 'object') return false;
+    if (data.retryable === true) return false;
+    if (data.retryable === false) return true;
+    if (typeof data.reason === 'string' && data.reason) return true;
+    if (typeof data.error !== 'string') return false;
     try {
       const nested = JSON.parse(data.error);
       return !!nested && typeof nested.reason === 'string';
@@ -78,6 +83,7 @@ function createClient(opts = {}) {
           error.body = data;
           error.retryable = res.status === 408 || res.status === 425 || res.status === 429
             || (res.status >= 500 && !isApplicationError(data))
+            || (!!data && data.retryable === true && res.status >= 400)
             || isTransientNotWaiting(res.status, pathname, data);
           if (!error.retryable) {
             throw error;
@@ -100,8 +106,37 @@ function createClient(opts = {}) {
     throw lastError;
   }
 
+  async function checkHealth() {
+    try {
+      const data = await request('GET', '/health', undefined, { retries: 1, timeoutMs: 3000 });
+      if (!data || data.ok !== true) {
+        return { ok: false, reason: 'researcher_not_running', message: 'Researcher not running' };
+      }
+      if (data.bridge !== EXPECTED_BRIDGE) {
+        return {
+          ok: false,
+          reason: 'version_mismatch',
+          version: data.version,
+          bridge: data.bridge,
+          message: 'Researcher version mismatch (expected ' + EXPECTED_BRIDGE + ', got ' + String(data.bridge) + ')',
+        };
+      }
+      return { ok: true, version: data.version, bridge: data.bridge };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err && err.status === 401 ? 'unauthorized' : 'researcher_not_running',
+        message: err && err.status === 401
+          ? 'Researcher rejected the bridge token; restart both apps'
+          : 'Researcher not running',
+        detail: err && err.message,
+      };
+    }
+  }
+
   return {
     request,
+    checkHealth,
     get: (pathname, reqOpts) => request('GET', pathname, undefined, reqOpts),
     post: (pathname, body, reqOpts) => request('POST', pathname, body === undefined ? {} : body, reqOpts),
   };
