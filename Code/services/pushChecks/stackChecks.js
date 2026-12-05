@@ -30,6 +30,7 @@ const TEST_FILE_RE = /\.(test|spec|e2e-spec|e2e-test)\.[cm]?[jt]sx?$/;
 const DOC_RE = /\.(md|mdx|txt|png|jpe?g|gif|svg|ico|webp|pdf|csv)$/i;
 const SKIP_PREFIX = /^(\.github|\.husky|\.vscode|docs)\//;
 const TOOL_TTL_MS = 30000;
+const MAX_CHILD_SCAN = 12;
 const PMS = {
   npm: { run: 'npm run ', exec: 'npx --no-install ' },
   pnpm: { run: 'pnpm run ', exec: 'pnpm exec ' },
@@ -53,6 +54,10 @@ function fileNamesOf(dir) {
 
 function has(dir, name) {
   return fs.existsSync(path.join(dir, name));
+}
+
+function hasAny(dir, names) {
+  return names.some((n) => has(dir, n));
 }
 
 function readText(file) {
@@ -168,22 +173,44 @@ function exec(pm, bin, args) {
   return PMS[pm].exec + bin + (args ? ' ' + args : '');
 }
 
-function nodeStacks(deps) {
-  const list = [];
-  if (deps.next) list.push('Next.js');
-  else if (deps.nuxt) list.push('Nuxt');
-  if (deps['@nestjs/core'] || deps['@nestjs/common']) list.push('NestJS');
-  if (deps['@angular/core']) list.push('Angular');
-  if (deps.express) list.push('Express');
-  if (deps.vue && !deps.nuxt) list.push('Vue');
-  if (deps.react && !deps.next) list.push('React');
-  if (deps.svelte || deps['@sveltejs/kit']) list.push('Svelte');
-  if (deps.astro) list.push('Astro');
-  if (deps.electron) list.push('Electron');
-  if (!list.length && deps.vite) list.push('Vite');
-  if (!list.length) list.push(deps.typescript ? 'TypeScript' : 'Node.js');
-  return list;
+/* ---------- node and JavaScript frameworks ---------- */
+
+function nodeFramework(deps) {
+  if (deps.next) return 'nextjs';
+  if (deps.nuxt) return 'nuxt';
+  if (deps['@sveltejs/kit']) return 'sveltekit';
+  if (deps.astro) return 'astro';
+  if (deps['@angular/core']) return 'angular';
+  if (deps['@nestjs/core'] || deps['@nestjs/common']) return 'nestjs';
+  if (deps.expo) return 'expo';
+  if (deps['react-native']) return 'react-native';
+  if (deps.electron) return 'electron';
+  if (deps.vue) return 'vue';
+  if (deps.svelte) return 'svelte';
+  if (deps.react) return 'react';
+  if (deps.express) return 'express';
+  if (deps.vite) return 'vite';
+  return deps.typescript ? 'typescript' : 'node';
 }
+
+const NODE_LABELS = {
+  nextjs: 'Next.js',
+  nuxt: 'Nuxt',
+  sveltekit: 'SvelteKit',
+  astro: 'Astro',
+  angular: 'Angular',
+  nestjs: 'NestJS',
+  expo: 'Expo',
+  'react-native': 'React Native',
+  electron: 'Electron',
+  vue: 'Vue',
+  svelte: 'Svelte',
+  react: 'React',
+  express: 'Express',
+  vite: 'Vite',
+  typescript: 'TypeScript',
+  node: 'Node.js',
+};
 
 function nodeChecks(dir, root) {
   const pkg = readJson(path.join(dir, 'package.json'));
@@ -191,9 +218,10 @@ function nodeChecks(dir, root) {
   const scripts = pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : {};
   const deps = Object.assign({}, pkg.dependencies, pkg.devDependencies);
   const pm = pmFor(dir, root);
+  const framework = nodeFramework(deps);
   const laravel = has(dir, 'artisan');
-  const stacks = nodeStacks(deps);
-  const stackName = laravel ? 'Laravel assets (' + stacks[0] + ')' : stacks[0];
+  const label = NODE_LABELS[framework];
+  const stackName = laravel ? 'Laravel assets (' + label + ')' : label;
   const depsSkip = has(dir, 'node_modules') || has(root, 'node_modules') ? '' : 'Dependencies are not installed (node_modules was not found).';
   const skip = depsSkip || missingTool(pm, pm);
   const names = fileNamesOf(dir);
@@ -202,6 +230,9 @@ function nodeChecks(dir, root) {
   const add = (kind, title, command, extra) => {
     checks.push(Object.assign({ kind, title, command, tool: 'node', stack: stackName, skip }, extra || {}));
   };
+
+  const tsconfig = has(dir, 'tsconfig.json');
+  const eslintConfig = names.some((n) => /^(\.eslintrc(\..+)?|eslint\.config\.[cm]?[jt]s)$/.test(n));
 
   const lintName = ['lint:ci', 'lint:check', 'lint'].find(script);
   if (lintName) {
@@ -213,16 +244,30 @@ function nodeChecks(dir, root) {
     } else {
       add('lint', 'Lint', run(pm, lintName));
     }
-  } else if (deps.eslint && names.some((n) => /^(\.eslintrc(\..+)?|eslint\.config\.[cm]?[jt]s)$/.test(n))) {
+  } else if (framework === 'angular' && (deps['angular-eslint'] || deps['@angular-eslint/builder'])) {
+    add('lint', 'Lint (ng lint)', exec(pm, 'ng', 'lint'));
+  } else if (deps.eslint && eslintConfig) {
     add('lint', 'ESLint', exec(pm, 'eslint', '.'));
   }
 
-  const tsconfig = has(dir, 'tsconfig.json');
   const typeName = ['typecheck', 'type-check', 'check-types', 'tsc:check'].find(script);
-  if (typeName) add('typecheck', 'Type check', run(pm, typeName));
-  else if (deps['vue-tsc'] && tsconfig) add('typecheck', 'Type check (vue-tsc)', exec(pm, 'vue-tsc', '--noEmit'));
-  else if (deps['@angular/core'] && has(dir, 'tsconfig.app.json')) add('typecheck', 'Type check (Angular)', exec(pm, 'tsc', '-p tsconfig.app.json --noEmit'));
-  else if (deps.typescript && tsconfig && !deps['@angular/core']) add('typecheck', 'Type check (tsc)', exec(pm, 'tsc', '--noEmit'));
+  if (typeName) {
+    add('typecheck', 'Type check', run(pm, typeName));
+  } else if (framework === 'nuxt' && deps['vue-tsc']) {
+    add('typecheck', 'Type check (nuxi typecheck)', exec(pm, 'nuxi', 'typecheck'));
+  } else if (framework === 'astro' && deps['@astrojs/check']) {
+    add('typecheck', 'Type check (astro check)', exec(pm, 'astro', 'check'));
+  } else if (framework === 'sveltekit' && deps['svelte-check']) {
+    add('typecheck', 'Type check (svelte-check)', exec(pm, 'svelte-kit', 'sync') + ' && ' + exec(pm, 'svelte-check', '--tsconfig ./tsconfig.json'));
+  } else if (framework === 'angular' && has(dir, 'tsconfig.app.json')) {
+    add('typecheck', 'Type check (Angular)', exec(pm, 'tsc', '-p tsconfig.app.json --noEmit'));
+  } else if (framework === 'nestjs' && deps.typescript && has(dir, 'tsconfig.build.json')) {
+    add('typecheck', 'Type check (NestJS)', exec(pm, 'tsc', '-p tsconfig.build.json --noEmit'));
+  } else if (deps['vue-tsc'] && tsconfig) {
+    add('typecheck', 'Type check (vue-tsc)', exec(pm, 'vue-tsc', '--noEmit'));
+  } else if (deps.typescript && tsconfig && framework !== 'angular') {
+    add('typecheck', 'Type check (tsc)', exec(pm, 'tsc', '--noEmit'));
+  }
 
   if (deps.vitest || deps.jest) {
     const files = countTestFiles(dir);
@@ -234,18 +279,32 @@ function nodeChecks(dir, root) {
       }
     }
   } else if (script('test') && !/no test specified/i.test(script('test'))) {
-    const suffix = deps['@angular/core'] ? ' -- --watch=false --browsers=ChromeHeadless' : '';
+    const suffix = framework === 'angular' ? ' -- --watch=false --browsers=ChromeHeadless' : '';
     add('test', 'Tests', run(pm, 'test') + suffix);
   }
 
   const buildName = ['build:ci', 'build'].find(script);
+  const heavy = framework === 'nextjs' || framework === 'nuxt';
   if (buildName) {
-    const heavy = !!(deps.next || deps.nuxt);
     add('build', laravel ? 'Assets build (Vite)' : 'Build', run(pm, buildName), { heavy });
+  } else if (framework === 'nextjs') {
+    add('build', 'Build (next build)', exec(pm, 'next', 'build'), { heavy: true });
+  } else if (framework === 'nuxt') {
+    add('build', 'Build (nuxi build)', exec(pm, 'nuxi', 'build'), { heavy: true });
+  } else if (framework === 'astro') {
+    add('build', 'Build (astro build)', exec(pm, 'astro', 'build'));
+  } else if (framework === 'angular') {
+    add('build', 'Build (ng build)', exec(pm, 'ng', 'build'));
+  } else if (framework === 'nestjs' && deps['@nestjs/cli']) {
+    add('build', 'Build (nest build)', exec(pm, 'nest', 'build'));
+  } else if (framework === 'sveltekit' || (deps.vite && !laravel && framework !== 'electron')) {
+    add('build', 'Build (vite build)', exec(pm, 'vite', 'build'));
   }
 
-  return { checks, stacks: laravel ? ['Vite assets'] : stacks };
+  return { checks, stacks: laravel ? ['Vite assets'] : [label] };
 }
+
+/* ---------- PHP: Laravel, Symfony, plain PHP ---------- */
 
 function phpChecks(dir) {
   const composer = readJson(path.join(dir, 'composer.json'));
@@ -254,7 +313,8 @@ function phpChecks(dir) {
   const scripts = composer.scripts && typeof composer.scripts === 'object' ? composer.scripts : {};
   const hasArtisan = has(dir, 'artisan');
   const laravel = !!req['laravel/framework'] || hasArtisan;
-  const stack = laravel ? 'Laravel' : req['symfony/framework-bundle'] ? 'Symfony' : 'PHP';
+  const symfony = !laravel && (!!req['symfony/framework-bundle'] || has(dir, 'bin/console'));
+  const stack = laravel ? 'Laravel' : symfony ? 'Symfony' : 'PHP';
   const phpMissing = missingTool('php', 'PHP');
   const composerMissing = missingTool('composer', 'Composer');
   const vendorSkip = has(dir, 'vendor') ? '' : 'Dependencies are not installed (vendor was not found). Run composer install.';
@@ -268,11 +328,22 @@ function phpChecks(dir) {
 
   if (req['laravel/pint']) {
     add('lint', 'Pint', 'php vendor/bin/pint --test');
-  } else if (req['squizlabs/php_codesniffer'] || has(dir, 'phpcs.xml') || has(dir, 'phpcs.xml.dist')) {
+  } else if (req['squizlabs/php_codesniffer'] || hasAny(dir, ['phpcs.xml', 'phpcs.xml.dist'])) {
     add('lint', 'PHP_CodeSniffer', 'php vendor/bin/phpcs');
+  } else if (req['friendsofphp/php-cs-fixer'] || hasAny(dir, ['.php-cs-fixer.php', '.php-cs-fixer.dist.php'])) {
+    add('lint', 'PHP CS Fixer', 'php vendor/bin/php-cs-fixer fix --dry-run --diff');
   } else {
     const name = ['lint', 'cs-check', 'phpcs', 'cs'].find((n) => scripts[n]);
     if (name) add('lint', 'Composer ' + name, 'composer run-script ' + name, composerMissing || vendorSkip);
+  }
+
+  if (symfony) {
+    add('lint', 'Symfony lint:yaml', 'php bin/console lint:yaml config --parse-tags --no-interaction');
+    if (req['symfony/twig-bundle'] || req['twig/twig']) add('lint', 'Symfony lint:twig', 'php bin/console lint:twig templates --no-interaction');
+    add('build', 'Symfony lint:container', 'php bin/console lint:container --no-interaction');
+    if (req['doctrine/doctrine-bundle'] || req['doctrine/orm']) {
+      add('build', 'Doctrine mapping', 'php bin/console doctrine:schema:validate --skip-sync --no-interaction');
+    }
   }
 
   if (has(dir, 'phpstan.neon') || has(dir, 'phpstan.neon.dist') || req['phpstan/phpstan'] || req['larastan/larastan'] || req['nunomaduro/larastan']) {
@@ -294,6 +365,8 @@ function phpChecks(dir) {
   return { checks, stacks: [stack] };
 }
 
+/* ---------- Python: Django, FastAPI, Flask ---------- */
+
 function pythonChecks(dir) {
   const names = fileNamesOf(dir);
   const reqFile = (n) => /^requirements.*\.txt$/.test(n);
@@ -314,7 +387,7 @@ function pythonChecks(dir) {
   const checks = [];
   const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'python', stack, skip });
 
-  if (text.includes('ruff') || has(dir, 'ruff.toml') || has(dir, '.ruff.toml')) add('lint', 'Ruff', py + ' -m ruff check .');
+  if (text.includes('ruff') || hasAny(dir, ['ruff.toml', '.ruff.toml'])) add('lint', 'Ruff', py + ' -m ruff check .');
   else if (text.includes('flake8')) add('lint', 'Flake8', py + ' -m flake8');
 
   if (text.includes('mypy')) add('typecheck', 'mypy', py + ' -m mypy .');
@@ -323,11 +396,17 @@ function pythonChecks(dir) {
   if (text.includes('pytest') || has(dir, 'pytest.ini')) add('test', 'Tests (pytest)', py + ' -m pytest -q');
   else if (django) add('test', 'Tests (Django)', py + ' manage.py test');
 
-  if (django) add('build', 'Django check', py + ' manage.py check');
-  else add('build', 'Syntax check (compileall)', py + ' -m compileall -q -x "(venv|node_modules|site-packages)" .');
+  if (django) {
+    add('build', 'Django check', py + ' manage.py check');
+    add('build', 'Migrations in sync', py + ' manage.py makemigrations --check --dry-run');
+  } else {
+    add('build', 'Syntax check (compileall)', py + ' -m compileall -q -x "(venv|node_modules|site-packages)" .');
+  }
 
   return { checks, stacks: [stack] };
 }
+
+/* ---------- Go, Rust ---------- */
 
 function goChecks(dir) {
   if (!has(dir, 'go.mod')) return null;
@@ -349,15 +428,39 @@ function rustChecks(dir) {
   };
 }
 
+/* ---------- .NET and ASP.NET Core ---------- */
+
+function csprojFiles(dir) {
+  const out = [];
+  for (const n of fileNamesOf(dir)) if (/\.csproj$/i.test(n)) out.push(path.join(dir, n));
+  const src = path.join(dir, 'src');
+  const kids = listDir(src).filter((e) => e.isDirectory()).slice(0, MAX_CHILD_SCAN);
+  for (const k of kids) {
+    for (const n of fileNamesOf(path.join(src, k.name))) if (/\.csproj$/i.test(n)) out.push(path.join(src, k.name, n));
+  }
+  for (const k of listDir(dir).filter((e) => e.isDirectory() && !IGNORE.has(e.name) && !e.name.startsWith('.')).slice(0, MAX_CHILD_SCAN)) {
+    for (const n of fileNamesOf(path.join(dir, k.name))) if (/\.csproj$/i.test(n)) out.push(path.join(dir, k.name, n));
+  }
+  return out.slice(0, 20);
+}
+
 function dotnetChecks(dir) {
   if (!fileNamesOf(dir).some((n) => /\.(sln|slnx|csproj)$/i.test(n))) return null;
+  const web = csprojFiles(dir).some((f) => /Sdk="Microsoft\.NET\.Sdk\.Web"/i.test(readText(f)));
+  const stack = web ? 'ASP.NET Core' : '.NET';
   const skip = missingTool('dotnet', '.NET SDK');
-  const mk = (kind, title, command) => ({ kind, title, command, tool: 'dotnet', stack: '.NET', skip });
+  const mk = (kind, title, command) => ({ kind, title, command, tool: 'dotnet', stack, skip });
   return {
-    stacks: ['.NET'],
-    checks: [mk('build', 'dotnet build', 'dotnet build --nologo -v q'), mk('test', 'dotnet test', 'dotnet test --nologo -v q')],
+    stacks: [stack],
+    checks: [
+      mk('lint', 'dotnet format (verify)', 'dotnet format --verify-no-changes --no-restore -v q'),
+      mk('build', 'dotnet build', 'dotnet build --nologo -v q'),
+      mk('test', 'dotnet test', 'dotnet test --nologo -v q'),
+    ],
   };
 }
+
+/* ---------- Java: Spring Boot, Maven, Gradle ---------- */
 
 function javaChecks(dir) {
   const mk = (stack, skip, kind, title, command) => ({ kind, title, command, tool: 'java', stack, skip });
@@ -365,35 +468,45 @@ function javaChecks(dir) {
     const wrapper = has(dir, 'mvnw');
     const mvn = wrapper ? (WIN ? 'mvnw' : './mvnw') : 'mvn';
     const skip = wrapper ? '' : missingTool('mvn', 'Maven');
+    const stack = /spring-boot/i.test(readText(path.join(dir, 'pom.xml'))) ? 'Spring Boot' : 'Maven';
     return {
-      stacks: ['Maven'],
-      checks: [mk('Maven', skip, 'test', 'Tests (Maven)', mvn + ' -B -ntp test'), mk('Maven', skip, 'build', 'Package (Maven)', mvn + ' -B -ntp -DskipTests package')],
+      stacks: [stack],
+      checks: [mk(stack, skip, 'test', 'Tests (Maven)', mvn + ' -B -ntp test'), mk(stack, skip, 'build', 'Package (Maven)', mvn + ' -B -ntp -DskipTests package')],
     };
   }
   if (has(dir, 'build.gradle') || has(dir, 'build.gradle.kts')) {
     const wrapper = has(dir, 'gradlew');
     const gradle = wrapper ? (WIN ? 'gradlew' : './gradlew') : 'gradle';
     const skip = wrapper ? '' : missingTool('gradle', 'Gradle');
+    const text = readText(path.join(dir, has(dir, 'build.gradle.kts') ? 'build.gradle.kts' : 'build.gradle'));
+    const stack = /spring-boot|springframework\.boot/i.test(text) ? 'Spring Boot' : 'Gradle';
     return {
-      stacks: ['Gradle'],
-      checks: [mk('Gradle', skip, 'test', 'Tests (Gradle)', gradle + ' test'), mk('Gradle', skip, 'build', 'Build (Gradle)', gradle + ' build -x test')],
+      stacks: [stack],
+      checks: [mk(stack, skip, 'test', 'Tests (Gradle)', gradle + ' test'), mk(stack, skip, 'build', 'Build (Gradle)', gradle + ' build -x test')],
     };
   }
   return null;
 }
 
+/* ---------- Ruby: Rails ---------- */
+
 function rubyChecks(dir) {
   if (!has(dir, 'Gemfile')) return null;
   const text = readText(path.join(dir, 'Gemfile')).toLowerCase();
-  const stack = text.includes('rails') ? 'Rails' : 'Ruby';
+  const rails = text.includes('rails');
+  const stack = rails ? 'Rails' : 'Ruby';
   const skip = missingTool('bundle', 'Bundler (Ruby)');
   const checks = [];
   const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'ruby', stack, skip });
   if (text.includes('rubocop')) add('lint', 'RuboCop', 'bundle exec rubocop');
+  if (rails && text.includes('brakeman')) add('lint', 'Brakeman', 'bundle exec brakeman -q --no-pager');
   if (text.includes('rspec')) add('test', 'RSpec', 'bundle exec rspec');
-  else if (text.includes('rails')) add('test', 'Rails tests', 'bundle exec rails test');
+  else if (rails) add('test', 'Rails tests', 'bundle exec rails test');
+  if (rails && has(dir, 'config/application.rb')) add('build', 'Rails zeitwerk:check', 'bundle exec rails zeitwerk:check');
   return { checks, stacks: [stack] };
 }
+
+/* ---------- Dart, Flutter, Elixir ---------- */
 
 function dartChecks(dir) {
   if (!has(dir, 'pubspec.yaml')) return null;
@@ -413,12 +526,14 @@ function elixirChecks(dir) {
   const toolSkip = missingTool('mix', 'Elixir (mix)');
   const depsSkip = has(dir, 'deps') ? '' : 'Dependencies are not installed (deps was not found). Run mix deps.get.';
   const skip = toolSkip || depsSkip;
+  const phoenix = /:phoenix\b/.test(readText(path.join(dir, 'mix.exs')));
+  const stack = phoenix ? 'Phoenix' : 'Elixir';
   const checks = [];
-  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'elixir', stack: 'Elixir', skip });
+  const add = (kind, title, command) => checks.push({ kind, title, command, tool: 'elixir', stack, skip });
   add('lint', 'mix format (check)', 'mix format --check-formatted');
   add('build', 'mix compile', 'mix compile --warnings-as-errors');
   if (has(dir, 'test')) add('test', 'Tests (mix)', 'mix test');
-  return { checks, stacks: ['Elixir'] };
+  return { checks, stacks: [stack] };
 }
 
 function detectProject(repoPath, rel) {
