@@ -35,8 +35,8 @@ function isProgressReply(text) {
 
 function isImageOnlyClarification(text) {
   const value = String(text || '').slice(0, 2000);
-  return /\b(?:no|without)\s+(?:a\s+)?(?:task\s+)?(?:message|prompt|text|instructions?|request)\b/i.test(value)
-    && /\b(?:image|screenshot|picture|attachment)\b/i.test(value)
+  if (/\^\||<<<START/.test(value)) return false;
+  return /\b(?:image|screenshot|picture|attachment)\b/i.test(value)
     && /\b(?:not sure what|what would you like|what do you want|how can i help|need more context)\b/i.test(value);
 }
 
