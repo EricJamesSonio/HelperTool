@@ -5,6 +5,8 @@ import { buildCommand } from './extensions/runners.js';
 import * as ideExt from './extensions/index.js';
 import * as ideHistory from './history.js';
 import { DEFAULT_PREFERENCES } from '../defaultPreferences.js';
+import * as welcomeBot from './welcomeBot.js';
+
 
 
 
@@ -179,6 +181,7 @@ function ensureBuilt() {
           sidePanels.setActiveFile(act);
         },
       });
+      welcomeBot.mount(main);
       search.init({
         onOpen: (p, line, col, len) => editor.openAt(p, line, col, len),
         onOpenFolder: (p) => explorer.revealFolder(p),
