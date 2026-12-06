@@ -9,7 +9,7 @@ const AUTO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const SHORTCUT_ICON = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" width="22" height="22"><path d="M13 2L4 11h5l-2 7 9-9h-5l2-7z"/></svg>';
 
 const TOP_IDS = ['ideCsBtn', 'ideExtBtn', 'ideHistoryBtn', 'ideThemeBtn'];
-const KEEP_IDS = ['ideModeBtn', 'refreshBtn'];
+const KEEP_IDS = ['ideModeBtn', 'refreshBtn', 'ideBotsBtn'];
 
 let bar = null;
 let topGroup = null;

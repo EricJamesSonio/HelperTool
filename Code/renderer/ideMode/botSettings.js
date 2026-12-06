@@ -1,0 +1,268 @@
+import { confirmDialog } from '../utils/confirmDialog.js';
+
+const LS_KEY = 'helpertool-ide-bots';
+const CSS_ID = 'ideBotSettingsCss';
+const MAX_BOTS = 12;
+const MAX_NAME = 24;
+const FALLBACK_COLOR = '#0a84ff';
+const COLOR_RE = /^#[0-9a-f]{6}$/i;
+const DEFAULT_BOTS = [{ id: 'bot-1', name: 'ES Bot', active: true, color: null }];
+
+let overlay = null;
+
+export function injectCss() {
+  if (document.getElementById(CSS_ID)) return;
+  const link = document.createElement('link');
+  link.id = CSS_ID;
+  link.rel = 'stylesheet';
+  link.href = './styles/ide-bot-settings.css';
+  document.head.appendChild(link);
+}
+
+function cleanName(value, fallback) {
+  const s = String(value || '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+  return s || fallback;
+}
+
+function cleanColor(value) {
+  return typeof value === 'string' && COLOR_RE.test(value) ? value.toLowerCase() : null;
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function cloneDefaults() {
+  return DEFAULT_BOTS.map((b) => ({ id: b.id, name: b.name, active: b.active, color: b.color }));
+}
+
+function themeColor() {
+  let v = '';
+  try {
+    v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  } catch (_) {
+    v = '';
+  }
+  if (COLOR_RE.test(v)) return v.toLowerCase();
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(v);
+  if (short) return ('#' + short[1] + short[1] + short[2] + short[2] + short[3] + short[3]).toLowerCase();
+  return FALLBACK_COLOR;
+}
+
+export function loadBots() {
+  let raw = null;
+  try {
+    raw = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+  } catch (_) {
+    raw = null;
+  }
+  if (!Array.isArray(raw)) return cloneDefaults();
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push({
+      id: item.id,
+      name: cleanName(item.name, 'Bot'),
+      active: item.active !== false,
+      color: cleanColor(item.color),
+    });
+    if (out.length >= MAX_BOTS) break;
+  }
+  return out;
+}
+
+export function saveBots(list) {
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(list));
+  } catch (_) {}
+}
+
+function newId(list) {
+  const used = new Set(list.map((b) => b.id));
+  let id = '';
+  do {
+    id = 'bot-' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+  } while (used.has(id));
+  return id;
+}
+
+export function openModal(onChange) {
+  if (overlay) return;
+  injectCss();
+  overlay = document.createElement('div');
+  overlay.className = 'ide-bs-overlay';
+  overlay.innerHTML =
+    '<div class="ide-bs-card" role="dialog" aria-label="Welcome bot settings">' +
+      '<div class="ide-bs-head">' +
+        '<span class="ide-bs-title">Welcome bots</span>' +
+        '<button type="button" class="ide-bs-x" title="Close">&times;</button>' +
+      '</div>' +
+      '<div class="ide-bs-hint">Deactivate hides a bot and keeps it in the list. Remove deletes it.</div>' +
+      '<div class="ide-bs-list"></div>' +
+      '<div class="ide-bs-add">' +
+        '<input class="ide-bs-name ide-bs-new" type="text" maxlength="24" placeholder="Name for a new bot" spellcheck="false" autocomplete="off" />' +
+        '<button type="button" class="ide-bs-btn ide-bs-addbtn">Add bot</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(overlay);
+
+  const listEl = overlay.querySelector('.ide-bs-list');
+  const addIn = overlay.querySelector('.ide-bs-new');
+  const addBtn = overlay.querySelector('.ide-bs-addbtn');
+  const xBtn = overlay.querySelector('.ide-bs-x');
+  let confirming = false;
+
+  const notify = (list) => {
+    saveBots(list);
+    if (typeof onChange === 'function') onChange(list);
+  };
+
+  const close = () => {
+    document.removeEventListener('keydown', onKey, true);
+    if (overlay) overlay.remove();
+    overlay = null;
+  };
+
+  function onKey(e) {
+    if (e.key !== 'Escape' || confirming) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  }
+
+  const paintDot = (dot, bot) => {
+    dot.style.background = bot.active && bot.color ? bot.color : '';
+  };
+
+  const render = () => {
+    const bots = loadBots();
+    listEl.innerHTML = '';
+    if (!bots.length) {
+      const empty = document.createElement('div');
+      empty.className = 'ide-bs-empty';
+      empty.textContent = 'No bots yet. Add one below.';
+      listEl.appendChild(empty);
+    }
+    for (const bot of bots) {
+      const row = document.createElement('div');
+      row.className = 'ide-bs-row' + (bot.active ? '' : ' off');
+
+      const dot = document.createElement('span');
+      dot.className = 'ide-bs-dot';
+      paintDot(dot, bot);
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'ide-bs-name';
+      input.maxLength = MAX_NAME;
+      input.value = bot.name;
+      input.spellcheck = false;
+      input.autocomplete = 'off';
+      input.addEventListener('input', () => {
+        const value = input.value.replace(/\s+/g, ' ').trim();
+        if (!value) return;
+        const list = loadBots();
+        const item = list.find((x) => x.id === bot.id);
+        if (!item) return;
+        item.name = value.slice(0, MAX_NAME);
+        notify(list);
+      });
+      input.addEventListener('blur', () => {
+        if (input.value.trim()) return;
+        const item = loadBots().find((x) => x.id === bot.id);
+        input.value = item ? item.name : 'Bot';
+      });
+
+      const color = document.createElement('input');
+      color.type = 'color';
+      color.className = 'ide-bs-color';
+      color.title = 'Bot color';
+      color.value = bot.color || themeColor();
+      color.addEventListener('input', () => {
+        const list = loadBots();
+        const item = list.find((x) => x.id === bot.id);
+        if (!item) return;
+        item.color = cleanColor(color.value);
+        paintDot(dot, item);
+        reset.disabled = !item.color;
+        notify(list);
+      });
+
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'ide-bs-btn ide-bs-reset';
+      reset.textContent = 'Default';
+      reset.title = 'Use the theme color';
+      reset.disabled = !bot.color;
+      reset.addEventListener('click', () => {
+        const list = loadBots();
+        const item = list.find((x) => x.id === bot.id);
+        if (!item) return;
+        item.color = null;
+        notify(list);
+        render();
+      });
+
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'ide-bs-btn ide-bs-toggle ' + (bot.active ? 'ide-bs-deactivate' : 'ide-bs-activate');
+      toggle.textContent = bot.active ? 'Deactivate' : 'Activate';
+      toggle.addEventListener('click', () => {
+        const list = loadBots();
+        const item = list.find((x) => x.id === bot.id);
+        if (!item) return;
+        item.active = !item.active;
+        notify(list);
+        render();
+      });
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'ide-bs-btn ide-bs-remove';
+      del.textContent = 'Remove';
+      del.addEventListener('click', async () => {
+        confirming = true;
+        let ok = false;
+        try {
+          ok = await confirmDialog('Delete the bot <b>' + escHtml(bot.name) + '</b>? This cannot be undone.');
+        } finally {
+          confirming = false;
+        }
+        if (!ok || !overlay) return;
+        const list = loadBots().filter((x) => x.id !== bot.id);
+        notify(list);
+        render();
+      });
+
+      row.append(dot, input, color, reset, toggle, del);
+      listEl.appendChild(row);
+    }
+    addBtn.disabled = bots.length >= MAX_BOTS;
+  };
+
+  const addBot = () => {
+    const list = loadBots();
+    if (list.length >= MAX_BOTS) return;
+    const name = cleanName(addIn.value, 'Bot ' + (list.length + 1));
+    list.push({ id: newId(list), name, active: true, color: null });
+    addIn.value = '';
+    notify(list);
+    render();
+  };
+
+  addBtn.addEventListener('click', addBot);
+  addIn.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    addBot();
+  });
+  xBtn.addEventListener('click', close);
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.addEventListener('keydown', (e) => e.stopPropagation());
+  document.addEventListener('keydown', onKey, true);
+  render();
+}

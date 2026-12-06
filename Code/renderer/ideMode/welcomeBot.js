@@ -1,5 +1,6 @@
+import * as botStore from './botSettings.js';
+
 const CSS_ID = 'ideWelcomeBotCss';
-const PET_ID = 'ideBotPet';
 const NAV_SELECTOR = '.navbar-row--primary';
 const OBSTACLE_SELECTOR = 'button, input, select, textarea, a, .search-container, .generate-split-btn';
 const BOT_W = 120;
@@ -14,7 +15,18 @@ const JUMP_MS = 760;
 const HOP_MS = 520;
 const WALK_SPEED = 46;
 const RUN_SPEED = 150;
-const PET_Z = '100000';
+const HOME_Z = '5';
+const NAV_Z = '100000';
+const HOME_GAP = 24;
+const SPAWN_DROP = 80;
+const LEAVE_MS = 560;
+
+const GEAR_SVG =
+  '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/>' +
+    '<circle cx="10.5" cy="4.5" r="1.5"/>' +
+    '<circle cx="5.5" cy="11.5" r="1.5"/>' +
+  '</svg>';
 
 const BOT_SVG =
   '<svg viewBox="0 0 20 18" width="120" height="108" shape-rendering="crispEdges" aria-hidden="true">' +
@@ -45,39 +57,15 @@ const BOT_SVG =
     '</g>' +
   '</svg>';
 
-let pet = null;
-let leanEl = null;
-let flipEl = null;
-let headEl = null;
-let eyesEl = null;
-let slot = null;
 let home = null;
-let mode = 'home';
-let dest = 'home';
-let act = 'idle';
-let raf = 0;
-let lookRaf = 0;
-let last = 0;
+let slot = null;
+let mounted = false;
 let px = 0;
 let py = 0;
-let happyTimer = 0;
-let landTimer = 0;
+let lookRaf = 0;
 let obstacleCache = { at: 0, list: [] };
-const pos = { x: -400, y: -400, s: 1 };
-const roam = {
-  x: 0,
-  dir: 1,
-  act: 'idle',
-  until: 0,
-  target: 0,
-  hop: 0,
-  hopStart: 0,
-  from: 0,
-  to: 0,
-  t0: 0,
-  dur: 0,
-  lift: 0,
-};
+let order = [];
+const bots = new Map();
 
 function clamp(v) {
   return Math.max(-1, Math.min(1, v));
@@ -110,6 +98,7 @@ function ideOn() {
 }
 
 function injectCss() {
+  botStore.injectCss();
   if (document.getElementById(CSS_ID)) return;
   const link = document.createElement('link');
   link.id = CSS_ID;
@@ -118,46 +107,74 @@ function injectCss() {
   document.head.appendChild(link);
 }
 
-function place(x, y, s) {
-  pos.x = x;
-  pos.y = y;
-  pos.s = s;
-  pet.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + s.toFixed(3) + ')';
+function place(b, x, y, s) {
+  b.pos.x = x;
+  b.pos.y = y;
+  b.pos.s = s;
+  b.pet.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + s.toFixed(3) + ')';
 }
 
-function setAct(next) {
-  if (act === next) return;
-  act = next;
-  pet.classList.remove('is-idle');
-  pet.classList.remove('is-walk');
-  pet.classList.remove('is-run');
-  pet.classList.remove('is-air');
-  pet.classList.add('is-' + next);
+function setAct(b, next) {
+  if (b.act === next) return;
+  b.act = next;
+  b.pet.classList.remove('is-idle');
+  b.pet.classList.remove('is-walk');
+  b.pet.classList.remove('is-run');
+  b.pet.classList.remove('is-air');
+  b.pet.classList.add('is-' + next);
 }
 
-function setLook(look) {
-  headEl.setAttribute('transform', 'translate(' + look.headX + ' 0)');
-  eyesEl.setAttribute('transform', 'translate(' + look.eyeX + ' ' + look.eyeY + ')');
-  leanEl.style.transform = 'translate(' + look.leanX + 'px,' + look.leanY + 'px)';
+function applyLayer(b) {
+  const atHome = b.mode === 'home' || (b.mode === 'jump' && b.dest === 'home');
+  b.pet.style.zIndex = atHome ? HOME_Z : NAV_Z;
+  b.pet.classList.toggle('in-nav', !atHome);
+}
+function applyColor(b, color) {
+  if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) {
+    b.pet.style.setProperty('--accent', color);
+    b.pet.style.setProperty('--accent-glow', 'color-mix(in srgb, ' + color + ' 40%, transparent)');
+  } else {
+    b.pet.style.removeProperty('--accent');
+    b.pet.style.removeProperty('--accent-glow');
+  }
 }
 
-function setEyes(x) {
-  eyesEl.setAttribute('transform', 'translate(' + x + ' 0)');
+function setLook(b, look) {
+  b.head.setAttribute('transform', 'translate(' + look.headX + ' 0)');
+  b.eyes.setAttribute('transform', 'translate(' + look.eyeX + ' ' + look.eyeY + ')');
+  b.lean.style.transform = 'translate(' + look.leanX + 'px,' + look.leanY + 'px)';
 }
 
-function setFace(dir, running) {
-  flipEl.style.transform = 'scaleX(' + dir + ')' + (running ? ' rotate(5deg)' : '');
+function setEyes(b, x) {
+  b.eyes.setAttribute('transform', 'translate(' + x + ' 0)');
 }
 
-function resetPose() {
-  setLook(lookAt(0, 0));
-  setFace(1, false);
+function setFace(b, dir, running) {
+  b.flip.style.transform = 'scaleX(' + dir + ')' + (running ? ' rotate(5deg)' : '');
+}
+
+function resetPose(b) {
+  setLook(b, lookAt(0, 0));
+  setFace(b, 1, false);
 }
 
 function slotPose() {
   if (!slot || !slot.getClientRects().length) return null;
   const r = slot.getBoundingClientRect();
   return { x: r.left, y: r.top, s: r.width / BOT_W };
+}
+
+function homePose(b) {
+  const p = slotPose();
+  if (!p) return null;
+  const k = Math.max(0, order.indexOf(b.id));
+  if (!k) return p;
+  const side = k % 2 ? 1 : -1;
+  const step = Math.ceil(k / 2);
+  const w = BOT_W * p.s;
+  const x = between(p.x + side * step * (w + HOME_GAP), 4, Math.max(4, window.innerWidth - w - 4));
+  const y = p.y + ((k % 3) - 1) * 14 * p.s;
+  return { x, y, s: p.s };
 }
 
 function navMetrics(r) {
@@ -180,9 +197,9 @@ function obstaclesOf(nav) {
   if (now - obstacleCache.at < OBSTACLE_TTL_MS) return obstacleCache.list;
   const list = [];
   nav.querySelectorAll(OBSTACLE_SELECTOR).forEach((el) => {
-    const b = el.getBoundingClientRect();
-    if (b.width < 2 || b.height < 2) return;
-    list.push([b.left, b.right]);
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
+    list.push([r.left, r.right]);
   });
   obstacleCache = { at: now, list };
   return list;
@@ -191,13 +208,13 @@ function obstaclesOf(nav) {
 function freeSegments(m, obstacles) {
   const blocked = obstacles
     .map((o) => [o[0] - m.w - OBSTACLE_GAP, o[1] + OBSTACLE_GAP])
-    .sort((a, b) => a[0] - b[0]);
+    .sort((a, c) => a[0] - c[0]);
   const segs = [];
   let cur = m.minX;
-  for (const b of blocked) {
-    if (b[1] <= cur) continue;
-    if (b[0] > cur) segs.push({ lo: cur, hi: Math.min(b[0], m.maxX) });
-    cur = Math.max(cur, b[1]);
+  for (const o of blocked) {
+    if (o[1] <= cur) continue;
+    if (o[0] > cur) segs.push({ lo: cur, hi: Math.min(o[0], m.maxX) });
+    cur = Math.max(cur, o[1]);
     if (cur > m.maxX) break;
   }
   if (cur <= m.maxX) segs.push({ lo: cur, hi: m.maxX });
@@ -234,301 +251,490 @@ function nearestFree(x, segs) {
   return best;
 }
 
-function frameHome() {
-  const p = slotPose();
+function navXFor(segs, pref) {
+  if (!segs.length) return null;
+  let total = 0;
+  for (const s of segs) total += s.hi - s.lo;
+  let t = pref * total;
+  for (const s of segs) {
+    const len = s.hi - s.lo;
+    if (t <= len) return s.lo + t;
+    t -= len;
+  }
+  return segs[segs.length - 1].hi;
+}
+
+function navTarget(b) {
+  const L = layout();
+  if (!L) return null;
+  const x = navXFor(L.segs, b.pref);
+  return { x: x === null ? L.m.minX : x, y: L.m.y, s: L.m.s };
+}
+
+function frameHome(b) {
+  const p = homePose(b);
   if (!p) {
-    pet.classList.add('is-off');
+    b.pet.classList.add('is-off');
     return;
   }
-  pet.classList.remove('is-off');
-  place(p.x, p.y, p.s);
+  b.pet.classList.remove('is-off');
+  place(b, p.x, p.y, p.s);
 }
 
-function startMove(kind) {
-  roam.act = kind;
-  roam.dir = roam.target >= roam.x ? 1 : -1;
-  setAct(kind);
-  setFace(roam.dir, kind === 'run');
-  setEyes(1);
+function startMove(b, kind) {
+  const r = b.roam;
+  r.act = kind;
+  r.dir = r.target >= r.x ? 1 : -1;
+  setAct(b, kind);
+  setFace(b, r.dir, kind === 'run');
+  setEyes(b, 1);
 }
 
-function stopMove(now) {
-  roam.act = 'idle';
-  roam.until = now + rand(900, 3200);
-  setAct('idle');
-  setFace(roam.dir, false);
-  setEyes(0);
+function stopMove(b, now) {
+  const r = b.roam;
+  r.act = 'idle';
+  r.until = now + rand(900, 3200);
+  setAct(b, 'idle');
+  setFace(b, r.dir, false);
+  setEyes(b, 0);
 }
 
-function startLeap(now, toX, navRect) {
-  roam.from = roam.x;
-  roam.to = toX;
-  roam.t0 = now;
-  roam.dur = between(480 + Math.abs(toX - roam.x) * 0.9, 520, 1400);
-  roam.lift = Math.max(navRect.height * 0.9, 34);
-  roam.dir = toX >= roam.x ? 1 : -1;
-  roam.act = 'leap';
-  setAct('air');
-  setFace(roam.dir, false);
-  setEyes(1);
+function startLeap(b, now, toX, navRect) {
+  const r = b.roam;
+  r.from = r.x;
+  r.to = toX;
+  r.t0 = now;
+  r.dur = between(480 + Math.abs(toX - r.x) * 0.9, 520, 1400);
+  r.lift = Math.max(navRect.height * 0.9, 34);
+  r.dir = toX >= r.x ? 1 : -1;
+  r.act = 'leap';
+  setAct(b, 'air');
+  setFace(b, r.dir, false);
+  setEyes(b, 1);
 }
 
-function pickNear(seg, lo, hi) {
+function pickNear(b, seg, lo, hi) {
+  const r = b.roam;
   const side = Math.random() < 0.5 ? -1 : 1;
   const amount = rand(lo, hi);
-  let t = roam.x + side * amount;
-  if (t < seg.lo || t > seg.hi) t = roam.x - side * amount;
+  let t = r.x + side * amount;
+  if (t < seg.lo || t > seg.hi) t = r.x - side * amount;
   return between(t, seg.lo, seg.hi);
 }
 
-function pickNext(now, navRect, segs, idx) {
+function pickNext(b, now, navRect, segs, idx) {
+  const r = b.roam;
   const seg = segs[idx];
   const others = segs.filter((s, i) => i !== idx);
   const width = seg.hi - seg.lo;
   const leapChance = width < 60 ? 0.7 : 0.28;
   if (others.length && Math.random() < leapChance) {
-    const dest = others[Math.floor(Math.random() * others.length)];
-    startLeap(now, rand(dest.lo, dest.hi), navRect);
+    const dst = others[Math.floor(Math.random() * others.length)];
+    startLeap(b, now, rand(dst.lo, dst.hi), navRect);
     return;
   }
   if (width < 24) {
-    roam.act = 'hop';
-    roam.hopStart = now;
-    setAct('idle');
+    r.act = 'hop';
+    r.hopStart = now;
+    setAct(b, 'idle');
     return;
   }
   const roll = Math.random();
   if (roll < 0.52) {
-    roam.target = pickNear(seg, 80, 360);
-    if (Math.abs(roam.target - roam.x) < 16) {
-      roam.until = now + 800;
+    r.target = pickNear(b, seg, 80, 360);
+    if (Math.abs(r.target - r.x) < 16) {
+      r.until = now + 800;
       return;
     }
-    startMove('walk');
+    startMove(b, 'walk');
     return;
   }
   if (roll < 0.76) {
-    roam.target = pickNear(seg, 300, 800);
-    if (Math.abs(roam.target - roam.x) < 16) {
-      roam.until = now + 800;
+    r.target = pickNear(b, seg, 300, 800);
+    if (Math.abs(r.target - r.x) < 16) {
+      r.until = now + 800;
       return;
     }
-    startMove('run');
+    startMove(b, 'run');
     return;
   }
   if (roll < 0.9) {
-    roam.act = 'hop';
-    roam.hopStart = now;
-    setAct('idle');
+    r.act = 'hop';
+    r.hopStart = now;
+    setAct(b, 'idle');
     return;
   }
-  roam.until = now + rand(2200, 4500);
+  r.until = now + rand(2200, 4500);
   if (Math.random() < 0.5) {
-    roam.dir = -roam.dir;
-    setFace(roam.dir, false);
+    r.dir = -r.dir;
+    setFace(b, r.dir, false);
   }
 }
 
-function finishLeap(now, segs) {
-  roam.x = nearestFree(roam.to, segs);
-  roam.hop = 0;
-  roam.act = 'idle';
-  roam.until = now + rand(700, 2200);
-  setAct('idle');
-  setFace(roam.dir, false);
-  setEyes(0);
-  pet.classList.add('land');
-  clearTimeout(landTimer);
-  landTimer = setTimeout(() => pet.classList.remove('land'), 260);
+function finishLeap(b, now, segs) {
+  const r = b.roam;
+  r.x = nearestFree(r.to, segs);
+  r.hop = 0;
+  r.act = 'idle';
+  r.until = now + rand(700, 2200);
+  setAct(b, 'idle');
+  setFace(b, r.dir, false);
+  setEyes(b, 0);
+  b.pet.classList.add('land');
+  clearTimeout(b.landTimer);
+  b.landTimer = setTimeout(() => b.pet.classList.remove('land'), 260);
 }
 
-function frameRoam(now, dt) {
+function frameRoam(b, now, dt) {
   const L = layout();
   if (!L || !L.segs.length) {
-    pet.classList.add('is-off');
+    b.pet.classList.add('is-off');
     return;
   }
-  pet.classList.remove('is-off');
-  const { r, m, segs } = L;
-  roam.x = between(roam.x, m.minX, m.maxX);
+  b.pet.classList.remove('is-off');
+  const r = b.roam;
+  const navRect = L.r;
+  const m = L.m;
+  const segs = L.segs;
+  r.x = between(r.x, m.minX, m.maxX);
 
   if (reduceMotion()) {
-    roam.act = 'idle';
-    roam.hop = 0;
-    roam.x = nearestFree(roam.x, segs);
-    setAct('idle');
-    place(roam.x, m.y, m.s);
+    r.act = 'idle';
+    r.hop = 0;
+    r.x = nearestFree(r.x, segs);
+    setAct(b, 'idle');
+    place(b, r.x, m.y, m.s);
     return;
   }
 
-  if (roam.act === 'leap') {
-    const k = (now - roam.t0) / roam.dur;
+  if (r.act === 'leap') {
+    const k = (now - r.t0) / r.dur;
     if (k >= 1) {
-      finishLeap(now, segs);
+      finishLeap(b, now, segs);
     } else {
-      roam.x = roam.from + (roam.to - roam.from) * k;
-      roam.hop = Math.sin(Math.PI * k) * roam.lift;
+      r.x = r.from + (r.to - r.from) * k;
+      r.hop = Math.sin(Math.PI * k) * r.lift;
     }
-    place(roam.x, m.y - roam.hop, m.s);
+    place(b, r.x, m.y - r.hop, m.s);
     return;
   }
 
-  let idx = segIndexAt(roam.x, segs);
+  let idx = segIndexAt(r.x, segs);
   if (idx < 0) {
-    const nx = nearestFree(roam.x, segs);
-    if (Math.abs(nx - roam.x) < 6) {
-      roam.x = nx;
+    const nx = nearestFree(r.x, segs);
+    if (Math.abs(nx - r.x) < 6) {
+      r.x = nx;
       idx = segIndexAt(nx, segs);
     } else {
-      roam.hop = 0;
-      startLeap(now, nx, r);
-      place(roam.x, m.y, m.s);
+      r.hop = 0;
+      startLeap(b, now, nx, navRect);
+      place(b, r.x, m.y, m.s);
       return;
     }
   }
   const seg = segs[idx];
 
-  if (roam.act === 'idle') {
-    if (now >= roam.until) pickNext(now, r, segs, idx);
-  } else if (roam.act === 'hop') {
-    const k = (now - roam.hopStart) / HOP_MS;
+  if (r.act === 'idle') {
+    if (now >= r.until) pickNext(b, now, navRect, segs, idx);
+  } else if (r.act === 'hop') {
+    const k = (now - r.hopStart) / HOP_MS;
     if (k >= 1) {
-      roam.hop = 0;
-      roam.act = 'idle';
-      roam.until = now + rand(500, 1800);
+      r.hop = 0;
+      r.act = 'idle';
+      r.until = now + rand(500, 1800);
     } else {
-      roam.hop = Math.sin(Math.PI * k) * Math.max(8, m.h * 0.55);
+      r.hop = Math.sin(Math.PI * k) * Math.max(8, m.h * 0.55);
     }
   } else {
-    const step = (roam.act === 'run' ? RUN_SPEED : WALK_SPEED) * dt;
-    roam.target = between(roam.target, seg.lo, seg.hi);
-    const diff = roam.target - roam.x;
+    const step = (r.act === 'run' ? RUN_SPEED : WALK_SPEED) * dt;
+    r.target = between(r.target, seg.lo, seg.hi);
+    const diff = r.target - r.x;
     if (Math.abs(diff) <= step) {
-      roam.x = roam.target;
-      stopMove(now);
+      r.x = r.target;
+      stopMove(b, now);
     } else {
-      roam.dir = diff > 0 ? 1 : -1;
-      roam.x += roam.dir * step;
+      r.dir = diff > 0 ? 1 : -1;
+      r.x += r.dir * step;
     }
-    roam.x = between(roam.x, seg.lo, seg.hi);
+    r.x = between(r.x, seg.lo, seg.hi);
   }
-  place(roam.x, m.y - roam.hop, m.s);
+  place(b, r.x, m.y - r.hop, m.s);
 }
 
-function frame(now) {
-  raf = 0;
-  if (!ideOn()) return;
-  const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
-  last = now;
-  if (mode === 'home') frameHome();
-  else if (mode === 'roam') frameRoam(now, dt);
+function frame(b, now) {
+  b.raf = 0;
+  if (b.leaving || !ideOn()) return;
+  const dt = b.last ? Math.min(0.05, (now - b.last) / 1000) : 0.016;
+  b.last = now;
+  if (b.mode === 'home') frameHome(b);
+  else if (b.mode === 'roam') frameRoam(b, now, dt);
   else return;
-  raf = requestAnimationFrame(frame);
+  b.raf = requestAnimationFrame(b.tick);
 }
 
-function ensureLoop() {
-  if (raf || mode === 'jump') return;
-  raf = requestAnimationFrame(frame);
+function ensureLoop(b) {
+  if (b.raf || b.mode === 'jump' || b.leaving) return;
+  b.raf = requestAnimationFrame(b.tick);
 }
 
-function land(toNav) {
-  mode = toNav ? 'roam' : 'home';
-  setAct('idle');
-  pet.classList.add('land');
-  clearTimeout(landTimer);
-  landTimer = setTimeout(() => pet.classList.remove('land'), 260);
+function land(b, toNav) {
+  b.mode = toNav ? 'roam' : 'home';
+  setAct(b, 'idle');
+  applyLayer(b);
+  b.pet.classList.add('land');
+  clearTimeout(b.landTimer);
+  b.landTimer = setTimeout(() => b.pet.classList.remove('land'), 260);
   if (toNav) {
-    roam.x = pos.x;
-    roam.dir = 1;
-    roam.act = 'idle';
-    roam.until = performance.now() + 700;
-    roam.hop = 0;
+    b.roam.x = b.pos.x;
+    b.roam.dir = 1;
+    b.roam.act = 'idle';
+    b.roam.until = performance.now() + 700 + rand(0, 900);
+    b.roam.hop = 0;
   }
-  last = 0;
-  ensureLoop();
+  b.last = 0;
+  ensureLoop(b);
 }
 
-function startJump() {
-  cancelAnimationFrame(raf);
-  raf = 0;
-  const toNav = dest === 'nav';
-  mode = 'jump';
-  pet.classList.remove('is-off');
-  setAct('air');
-  resetPose();
-  const from = { x: pos.x, y: pos.y, s: pos.s };
+function startJump(b) {
+  cancelAnimationFrame(b.raf);
+  b.raf = 0;
+  const toNav = b.dest === 'nav';
+  b.mode = 'jump';
+  b.pet.classList.remove('is-off');
+  applyLayer(b);
+  setAct(b, 'air');
+  resetPose(b);
+  const from = { x: b.pos.x, y: b.pos.y, s: b.pos.s };
   const t0 = performance.now();
   const dur = reduceMotion() || !ideOn() ? 1 : JUMP_MS;
-  const targetNow = () => {
-    if (!toNav) return slotPose();
-    const L = layout();
-    if (!L) return null;
-    const x = L.segs.length ? nearestFree(from.x, L.segs) : L.m.minX;
-    return { x, y: L.m.y, s: L.m.s };
-  };
   const step = (now) => {
-    raf = 0;
-    const to = targetNow();
+    b.raf = 0;
+    if (b.leaving) return;
+    const to = toNav ? navTarget(b) : homePose(b);
     if (!to) {
-      land(toNav);
+      land(b, toNav);
       return;
     }
     const k = Math.max(0, Math.min(1, (now - t0) / dur));
     const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
     const arc = Math.sin(Math.PI * k) * Math.max(36, Math.abs(to.y - from.y) * 0.25);
-    place(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e - arc, from.s + (to.s - from.s) * e);
+    place(b, from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e - arc, from.s + (to.s - from.s) * e);
     if (k < 1) {
-      raf = requestAnimationFrame(step);
+      b.raf = requestAnimationFrame(step);
       return;
     }
-    land(toNav);
+    land(b, toNav);
   };
-  raf = requestAnimationFrame(step);
+  b.raf = requestAnimationFrame(step);
+}
+
+function removeBot(b) {
+  if (b.leaving) return;
+  b.leaving = true;
+  cancelAnimationFrame(b.raf);
+  b.raf = 0;
+  clearTimeout(b.happyTimer);
+  clearTimeout(b.landTimer);
+  b.mode = 'leave';
+  b.pet.style.zIndex = NAV_Z;
+  b.pet.classList.remove('is-off');
+  setAct(b, 'air');
+  resetPose(b);
+  const from = { x: b.pos.x, y: b.pos.y, s: b.pos.s };
+  const t0 = performance.now();
+  const dur = reduceMotion() ? 1 : LEAVE_MS;
+  const endY = window.innerHeight + SPAWN_DROP;
+  const step = (now) => {
+    const k = Math.max(0, Math.min(1, (now - t0) / dur));
+    const y = from.y + (endY - from.y) * k * k - Math.sin(Math.PI * k) * 40;
+    place(b, from.x, y, from.s);
+    if (k < 1) {
+      requestAnimationFrame(step);
+      return;
+    }
+    b.pet.remove();
+  };
+  requestAnimationFrame(step);
+}
+
+function createBot(cfg, spawn) {
+  const pet = document.createElement('div');
+  pet.className = 'ide-pet is-idle is-off';
+  pet.dataset.botId = cfg.id;
+  pet.setAttribute('aria-hidden', 'true');
+  pet.innerHTML =
+    '<span class="ide-pet-lean"><span class="ide-pet-flip">' + BOT_SVG + '</span></span>' +
+    '<span class="ide-pet-name"></span>';
+  document.body.appendChild(pet);
+
+  const b = {
+    id: cfg.id,
+    name: cfg.name,
+    pet,
+    lean: pet.querySelector('.ide-pet-lean'),
+    flip: pet.querySelector('.ide-pet-flip'),
+    head: pet.querySelector('.pxb-head'),
+    eyes: pet.querySelector('.pxb-eyes'),
+    nameEl: pet.querySelector('.ide-pet-name'),
+    mode: 'home',
+    dest: home.hidden ? 'nav' : 'home',
+    act: 'idle',
+    raf: 0,
+    last: 0,
+    happyTimer: 0,
+    landTimer: 0,
+    leaving: false,
+    pref: Math.random(),
+    pos: { x: -400, y: -400, s: 1 },
+    roam: {
+      x: 0,
+      dir: 1,
+      act: 'idle',
+      until: 0,
+      target: 0,
+      hopStart: 0,
+      from: 0,
+      to: 0,
+      t0: 0,
+      dur: 0,
+      lift: 0,
+      hop: 0,
+    },
+    tick: null,
+  };
+  b.tick = (now) => frame(b, now);
+  b.nameEl.textContent = b.name;
+
+  if (spawn) {
+    const t = b.dest === 'nav' ? navTarget(b) : homePose(b);
+    b.mode = 'jump';
+    place(b, t ? t.x : window.innerWidth / 2, window.innerHeight + SPAWN_DROP, t ? t.s : 1);
+    startJump(b);
+    return b;
+  }
+
+  b.mode = b.dest === 'nav' ? 'roam' : 'home';
+  if (b.mode === 'roam') {
+    const L = layout();
+    if (L && L.segs.length) {
+      b.roam.x = navXFor(L.segs, b.pref);
+      place(b, b.roam.x, L.m.y, L.m.s);
+    }
+    b.roam.until = performance.now() + 800 + rand(0, 1500);
+  }
+  applyLayer(b);
+  ensureLoop(b);
+  return b;
+}
+
+function sync(list, spawnNew) {
+  const active = list.filter((x) => x.active);
+  order = active.map((x) => x.id);
+  for (const [id, b] of Array.from(bots)) {
+    if (order.indexOf(id) !== -1) continue;
+    bots.delete(id);
+    removeBot(b);
+  }
+  for (const cfg of active) {
+    const existing = bots.get(cfg.id);
+    if (existing) {
+      existing.name = cfg.name;
+      existing.nameEl.textContent = cfg.name;
+      applyColor(existing, cfg.color);
+      continue;
+    }
+    const created = createBot(cfg, spawnNew);
+    applyColor(created, cfg.color);
+    bots.set(cfg.id, created);
+  }
+}
+
+function onBotsChanged(list) {
+  sync(list, true);
 }
 
 function retarget() {
   const want = home.hidden ? 'nav' : 'home';
-  if (want === dest) return;
-  dest = want;
-  startJump();
+  bots.forEach((b) => {
+    if (want === b.dest) return;
+    b.dest = want;
+    startJump(b);
+  });
 }
 
 function updateLook() {
   lookRaf = 0;
-  if (mode !== 'home' || pet.classList.contains('is-off')) return;
-  const b = pet.getBoundingClientRect();
-  setLook(lookAt(px - (b.left + b.width / 2), py - (b.top + b.height / 2)));
+  bots.forEach((b) => {
+    if (b.mode !== 'home' || b.pet.classList.contains('is-off')) return;
+    const r = b.pet.getBoundingClientRect();
+    setLook(b, lookAt(px - (r.left + r.width / 2), py - (r.top + r.height / 2)));
+  });
 }
 
 function onPointer(e) {
   px = e.clientX;
   py = e.clientY;
-  if (mode === 'home' && !lookRaf) lookRaf = requestAnimationFrame(updateLook);
+  if (!lookRaf) lookRaf = requestAnimationFrame(updateLook);
 }
 
-function cheer() {
-  pet.classList.add('happy');
-  clearTimeout(happyTimer);
-  happyTimer = setTimeout(() => pet.classList.remove('happy'), 900);
-  if (mode === 'roam' && roam.act !== 'hop' && roam.act !== 'leap') {
-    roam.act = 'hop';
-    roam.hopStart = performance.now();
-    setAct('idle');
-    setFace(roam.dir, false);
-    setEyes(0);
+function cheer(b) {
+  b.pet.classList.add('happy');
+  clearTimeout(b.happyTimer);
+  b.happyTimer = setTimeout(() => b.pet.classList.remove('happy'), 900);
+  const r = b.roam;
+  if (b.mode === 'roam' && r.act !== 'hop' && r.act !== 'leap') {
+    r.act = 'hop';
+    r.hopStart = performance.now();
+    setAct(b, 'idle');
+    setFace(b, r.dir, false);
+    setEyes(b, 0);
   }
 }
 
 function onClick(e) {
-  if (!pet || mode === 'jump' || !ideOn() || pet.classList.contains('is-off')) return;
-  const b = pet.getBoundingClientRect();
-  const inside = e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
-  if (inside) cheer();
+  if (!ideOn()) return;
+  for (const b of bots.values()) {
+    if (b.mode === 'jump' || b.pet.classList.contains('is-off')) continue;
+    const r = b.pet.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) continue;
+    cheer(b);
+    break;
+  }
+}
+
+function makeGear() {
+  const btn = document.createElement('button');
+  btn.id = 'ideBotsBtn';
+  btn.type = 'button';
+  btn.className = 'view-mode-btn ide-bots-btn';
+  btn.title = 'Bots: add, rename, recolor, deactivate or remove welcome bots';
+  btn.setAttribute('aria-label', 'Welcome bot settings');
+  btn.innerHTML = GEAR_SVG;
+  btn.addEventListener('click', () => botStore.openModal(onBotsChanged));
+  return btn;
+}
+
+function addGears() {
+  if (document.getElementById('ideBotsBtn')) return;
+  const btn = makeGear();
+  const ideBtn = document.getElementById('ideModeBtn');
+  if (ideBtn && ideBtn.parentNode) {
+    ideBtn.parentNode.insertBefore(btn, ideBtn);
+    return;
+  }
+  const right = document.querySelector('.navbar-row--primary .navbar-section.right');
+  if (right) right.appendChild(btn);
+}
+
+export function openSettings() {
+  botStore.openModal(onBotsChanged);
 }
 
 export function mount(root) {
   const homeEl = root && root.querySelector('.ide-welcome-home');
-  if (!homeEl || homeEl.querySelector('.ide-pxslot') || document.getElementById(PET_ID)) return;
+  if (!homeEl || mounted || homeEl.querySelector('.ide-pxslot')) return;
+  mounted = true;
   injectCss();
   home = homeEl;
   home.classList.add('ide-pxw');
@@ -538,43 +744,25 @@ export function mount(root) {
   slot.setAttribute('aria-hidden', 'true');
   home.insertBefore(slot, home.firstChild);
 
-  pet = document.createElement('div');
-  pet.id = PET_ID;
-  pet.className = 'ide-pet is-idle is-off';
-  pet.style.zIndex = PET_Z;
-  pet.setAttribute('aria-hidden', 'true');
-  pet.innerHTML = '<span class="ide-pet-lean"><span class="ide-pet-flip">' + BOT_SVG + '</span></span>';
-  document.body.appendChild(pet);
-
-  leanEl = pet.querySelector('.ide-pet-lean');
-  flipEl = pet.querySelector('.ide-pet-flip');
-  headEl = pet.querySelector('.pxb-head');
-  eyesEl = pet.querySelector('.pxb-eyes');
-
-  dest = home.hidden ? 'nav' : 'home';
-  mode = dest === 'nav' ? 'roam' : 'home';
-  if (mode === 'roam') {
-    const L = layout();
-    if (L && L.segs.length) {
-      roam.x = nearestFree(L.m.minX + (L.m.maxX - L.m.minX) / 2, L.segs);
-      place(roam.x, L.m.y, L.m.s);
-    }
-    roam.until = performance.now() + 800;
-  }
-  ensureLoop();
+  addGears(root);
+  sync(botStore.loadBots(), false);
 
   const homeObserver = new MutationObserver(retarget);
   homeObserver.observe(home, { attributes: true, attributeFilter: ['hidden'] });
 
   const bodyObserver = new MutationObserver(() => {
-    last = 0;
-    ensureLoop();
+    bots.forEach((b) => {
+      b.last = 0;
+      ensureLoop(b);
+    });
   });
   bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   window.addEventListener('pointermove', onPointer, { capture: true, passive: true });
   document.documentElement.addEventListener('pointerleave', () => {
-    if (mode === 'home') setLook(lookAt(0, 0));
+    bots.forEach((b) => {
+      if (b.mode === 'home') setLook(b, lookAt(0, 0));
+    });
   });
   document.addEventListener('click', onClick, true);
 }
