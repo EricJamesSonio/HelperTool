@@ -7,7 +7,14 @@ const MAX_BOTS = 12;
 const MAX_NAME = 24;
 const FALLBACK_COLOR = '#0a84ff';
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
-const DEFAULT_BOTS = [{ id: 'bot-1', name: 'ES Bot', active: true, color: null }];
+const SHAPES = [
+  ['classic', 'Classic'],
+  ['slim', 'Slim'],
+  ['fat', 'Fat'],
+  ['twin', 'Twin head'],
+  ['cyclops', 'Cyclops'],
+];
+const DEFAULT_BOTS = [{ id: 'bot-1', name: 'ES Bot', active: true, color: null, shape: 'classic' }];
 
 let overlay = null;
 
@@ -29,12 +36,16 @@ function cleanColor(value) {
   return typeof value === 'string' && COLOR_RE.test(value) ? value.toLowerCase() : null;
 }
 
+function cleanShape(value) {
+  return SHAPES.some((s) => s[0] === value) ? value : 'classic';
+}
+
 function escHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function cloneDefaults() {
-  return DEFAULT_BOTS.map((b) => ({ id: b.id, name: b.name, active: b.active, color: b.color }));
+  return DEFAULT_BOTS.map((b) => ({ id: b.id, name: b.name, active: b.active, color: b.color, shape: b.shape }));
 }
 
 function themeColor() {
@@ -91,6 +102,7 @@ export function loadBots() {
       name: cleanName(item.name, 'Bot'),
       active: item.active !== false,
       color: cleanColor(item.color),
+      shape: cleanShape(item.shape),
     });
     if (out.length >= MAX_BOTS) break;
   }
@@ -220,6 +232,24 @@ export function openModal(onChange) {
         input.value = item ? item.name : 'Bot';
       });
 
+      const shape = document.createElement('select');
+      shape.className = 'ide-bs-shape';
+      shape.title = 'Body style';
+      for (const s of SHAPES) {
+        const opt = document.createElement('option');
+        opt.value = s[0];
+        opt.textContent = s[1];
+        shape.appendChild(opt);
+      }
+      shape.value = bot.shape;
+      shape.addEventListener('change', () => {
+        const list = loadBots();
+        const item = list.find((x) => x.id === bot.id);
+        if (!item) return;
+        item.shape = cleanShape(shape.value);
+        notify(list);
+      });
+
       const color = document.createElement('input');
       color.type = 'color';
       color.className = 'ide-bs-color';
@@ -284,7 +314,7 @@ export function openModal(onChange) {
         render();
       });
 
-      row.append(dot, input, color, reset, toggle, del);
+      row.append(dot, input, shape, color, reset, toggle, del);
       listEl.appendChild(row);
     }
     addBtn.disabled = bots.length >= MAX_BOTS;
@@ -295,7 +325,7 @@ export function openModal(onChange) {
     const list = loadBots();
     if (list.length >= MAX_BOTS) return;
     const name = cleanName(addIn.value, 'Bot ' + (list.length + 1));
-    list.push({ id: newId(list), name, active: true, color: null });
+    list.push({ id: newId(list), name, active: true, color: null, shape: 'classic' });
     addIn.value = '';
     notify(list);
     render();

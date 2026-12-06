@@ -56,6 +56,135 @@ const BOT_SVG =
       '</g>' +
     '</g>' +
   '</svg>';
+const SVG_OPEN = '<svg viewBox="0 0 20 18" width="120" height="108" shape-rendering="crispEdges" aria-hidden="true">';
+
+function wrapSvg(inner) {
+  return SVG_OPEN + inner + '</svg>';
+}
+
+const BOT_SLIM = wrapSvg(
+  '<rect class="pxb-shadow" x="6" y="17" width="8" height="1"/>' +
+  '<rect class="pxb-dark pxb-leg-l" x="8" y="16" width="1" height="1"/>' +
+  '<rect class="pxb-dark pxb-leg-r" x="11" y="16" width="1" height="1"/>' +
+  '<g class="pxb-bob">' +
+    '<g class="pxb-body">' +
+      '<rect class="pxb-dark" x="8" y="13" width="4" height="3"/>' +
+      '<rect class="pxb-main" x="6" y="13" width="2" height="2"/>' +
+      '<rect class="pxb-main" x="12" y="13" width="2" height="2"/>' +
+      '<rect class="pxb-light" x="9" y="14" width="2" height="1"/>' +
+    '</g>' +
+    '<g class="pxb-head">' +
+      '<rect class="pxb-light pxb-tip" x="9" y="0" width="2" height="2"/>' +
+      '<rect class="pxb-dark" x="9" y="2" width="2" height="1"/>' +
+      '<rect class="pxb-main" x="6" y="3" width="8" height="1"/>' +
+      '<rect class="pxb-main" x="5" y="4" width="10" height="8"/>' +
+      '<rect class="pxb-main" x="6" y="12" width="8" height="1"/>' +
+      '<rect class="pxb-dark" x="3" y="6" width="2" height="4"/>' +
+      '<rect class="pxb-dark" x="15" y="6" width="2" height="4"/>' +
+      '<rect class="pxb-visor" x="6" y="5" width="8" height="6"/>' +
+      '<g class="pxb-eyes">' +
+        '<rect class="pxb-eye" x="8" y="6" width="1" height="3"/>' +
+        '<rect class="pxb-eye" x="11" y="6" width="1" height="3"/>' +
+      '</g>' +
+    '</g>' +
+  '</g>'
+);
+
+const BOT_FAT = wrapSvg(
+  '<rect class="pxb-shadow" x="2" y="17" width="16" height="1"/>' +
+  '<rect class="pxb-dark pxb-leg-l" x="5" y="16" width="3" height="1"/>' +
+  '<rect class="pxb-dark pxb-leg-r" x="12" y="16" width="3" height="1"/>' +
+  '<g class="pxb-bob">' +
+    '<g class="pxb-body">' +
+      '<rect class="pxb-dark" x="4" y="12" width="12" height="4"/>' +
+      '<rect class="pxb-main" x="1" y="12" width="3" height="3"/>' +
+      '<rect class="pxb-main" x="16" y="12" width="3" height="3"/>' +
+      '<rect class="pxb-light" x="8" y="14" width="4" height="1"/>' +
+    '</g>' +
+    '<g class="pxb-head">' +
+      '<rect class="pxb-light pxb-tip" x="9" y="0" width="2" height="2"/>' +
+      '<rect class="pxb-dark" x="9" y="2" width="2" height="1"/>' +
+      '<rect class="pxb-main" x="3" y="3" width="14" height="1"/>' +
+      '<rect class="pxb-main" x="2" y="4" width="16" height="7"/>' +
+      '<rect class="pxb-main" x="3" y="11" width="14" height="1"/>' +
+      '<rect class="pxb-dark" x="0" y="5" width="2" height="4"/>' +
+      '<rect class="pxb-dark" x="18" y="5" width="2" height="4"/>' +
+      '<rect class="pxb-visor" x="3" y="5" width="14" height="5"/>' +
+      '<g class="pxb-eyes">' +
+        '<rect class="pxb-eye" x="6" y="6" width="2" height="3"/>' +
+        '<rect class="pxb-eye" x="12" y="6" width="2" height="3"/>' +
+      '</g>' +
+    '</g>' +
+  '</g>'
+);
+
+const BOT_TWIN = wrapSvg(
+  '<rect class="pxb-shadow" x="4" y="17" width="12" height="1"/>' +
+  '<rect class="pxb-dark pxb-leg-l" x="6" y="16" width="2" height="1"/>' +
+  '<rect class="pxb-dark pxb-leg-r" x="12" y="16" width="2" height="1"/>' +
+  '<g class="pxb-bob">' +
+    '<g class="pxb-body">' +
+      '<rect class="pxb-dark" x="5" y="13" width="10" height="3"/>' +
+      '<rect class="pxb-main" x="3" y="13" width="2" height="2"/>' +
+      '<rect class="pxb-main" x="15" y="13" width="2" height="2"/>' +
+      '<rect class="pxb-light" x="9" y="14" width="2" height="1"/>' +
+    '</g>' +
+    '<g class="pxb-head">' +
+      '<rect class="pxb-light pxb-tip" x="4" y="1" width="2" height="2"/>' +
+      '<rect class="pxb-light pxb-tip" x="14" y="1" width="2" height="2"/>' +
+      '<rect class="pxb-dark" x="9" y="7" width="2" height="3"/>' +
+      '<rect class="pxb-main" x="2" y="3" width="6" height="1"/>' +
+      '<rect class="pxb-main" x="1" y="4" width="8" height="8"/>' +
+      '<rect class="pxb-main" x="2" y="12" width="6" height="1"/>' +
+      '<rect class="pxb-main" x="12" y="3" width="6" height="1"/>' +
+      '<rect class="pxb-main" x="11" y="4" width="8" height="8"/>' +
+      '<rect class="pxb-main" x="12" y="12" width="6" height="1"/>' +
+      '<rect class="pxb-visor" x="2" y="5" width="6" height="6"/>' +
+      '<rect class="pxb-visor" x="12" y="5" width="6" height="6"/>' +
+      '<g class="pxb-eyes">' +
+        '<rect class="pxb-eye" x="3" y="6" width="1" height="3"/>' +
+        '<rect class="pxb-eye" x="6" y="6" width="1" height="3"/>' +
+        '<rect class="pxb-eye" x="13" y="6" width="1" height="3"/>' +
+        '<rect class="pxb-eye" x="16" y="6" width="1" height="3"/>' +
+      '</g>' +
+    '</g>' +
+  '</g>'
+);
+
+const BOT_CYCLOPS = wrapSvg(
+  '<rect class="pxb-shadow" x="5" y="17" width="10" height="1"/>' +
+  '<rect class="pxb-dark pxb-leg-l" x="7" y="16" width="2" height="1"/>' +
+  '<rect class="pxb-dark pxb-leg-r" x="11" y="16" width="2" height="1"/>' +
+  '<g class="pxb-bob">' +
+    '<g class="pxb-body">' +
+      '<rect class="pxb-dark" x="6" y="13" width="8" height="3"/>' +
+      '<rect class="pxb-main" x="4" y="13" width="2" height="2"/>' +
+      '<rect class="pxb-main" x="14" y="13" width="2" height="2"/>' +
+      '<rect class="pxb-light" x="9" y="14" width="2" height="1"/>' +
+    '</g>' +
+    '<g class="pxb-head">' +
+      '<rect class="pxb-light pxb-tip" x="9" y="0" width="2" height="2"/>' +
+      '<rect class="pxb-dark" x="9" y="2" width="2" height="1"/>' +
+      '<rect class="pxb-main" x="4" y="3" width="12" height="1"/>' +
+      '<rect class="pxb-main" x="3" y="4" width="14" height="8"/>' +
+      '<rect class="pxb-main" x="4" y="12" width="12" height="1"/>' +
+      '<rect class="pxb-dark" x="1" y="6" width="2" height="4"/>' +
+      '<rect class="pxb-dark" x="17" y="6" width="2" height="4"/>' +
+      '<rect class="pxb-visor" x="4" y="5" width="12" height="6"/>' +
+      '<g class="pxb-eyes">' +
+        '<rect class="pxb-eye" x="8" y="6" width="4" height="3"/>' +
+      '</g>' +
+    '</g>' +
+  '</g>'
+);
+
+const SHAPE_SVG = {
+  classic: BOT_SVG,
+  slim: BOT_SLIM,
+  fat: BOT_FAT,
+  twin: BOT_TWIN,
+  cyclops: BOT_CYCLOPS,
+};
 
 let home = null;
 let slot = null;
@@ -137,6 +266,14 @@ function applyColor(b, color) {
     b.pet.style.removeProperty('--accent');
     b.pet.style.removeProperty('--accent-glow');
   }
+}
+function applyShape(b, shape) {
+  const key = SHAPE_SVG[shape] ? shape : 'classic';
+  if (b.shape === key) return;
+  b.shape = key;
+  b.flip.innerHTML = SHAPE_SVG[key];
+  b.head = b.pet.querySelector('.pxb-head');
+  b.eyes = b.pet.querySelector('.pxb-eyes');
 }
 
 function setLook(b, look) {
@@ -643,10 +780,12 @@ function sync(list, spawnNew) {
       existing.name = cfg.name;
       existing.nameEl.textContent = cfg.name;
       applyColor(existing, cfg.color);
+      applyShape(existing, cfg.shape);
       continue;
     }
     const created = createBot(cfg, spawnNew);
     applyColor(created, cfg.color);
+    applyShape(created, cfg.shape);
     bots.set(cfg.id, created);
   }
 }
