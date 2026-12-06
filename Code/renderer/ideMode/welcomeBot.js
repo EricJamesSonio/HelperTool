@@ -2,12 +2,15 @@ import * as botStore from './botSettings.js';
 
 const CSS_ID = 'ideWelcomeBotCss';
 const NAV_SELECTOR = '.navbar-row--primary';
+const STATUS_SELECTOR = '.ide-status';
 const OBSTACLE_SELECTOR = 'button, input, select, textarea, a, .search-container, .generate-split-btn';
 const BOT_W = 120;
 const BOT_H = 108;
 const NAV_H = 30;
 const NAV_PAD = 8;
 const NAV_FEET = 3;
+const BOTTOM_FEET = 2;
+const FALLBACK_BAR_H = 24;
 const OBSTACLE_GAP = 6;
 const MIN_SEGMENT = 10;
 const OBSTACLE_TTL_MS = 250;
@@ -20,6 +23,7 @@ const NAV_Z = '100000';
 const HOME_GAP = 24;
 const SPAWN_DROP = 80;
 const LEAVE_MS = 560;
+const SWITCH_CHANCE = 0.18;
 
 const GEAR_SVG =
   '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -56,6 +60,7 @@ const BOT_SVG =
       '</g>' +
     '</g>' +
   '</svg>';
+
 const SVG_OPEN = '<svg viewBox="0 0 20 18" width="120" height="108" shape-rendering="crispEdges" aria-hidden="true">';
 
 function wrapSvg(inner) {
@@ -236,6 +241,22 @@ function injectCss() {
   document.head.appendChild(link);
 }
 
+function cleanZone(zone) {
+  return zone === 'bottom' || zone === 'both' ? zone : 'nav';
+}
+
+function pickSurface(zone) {
+  if (zone === 'bottom') return 'bottom';
+  if (zone === 'both') return Math.random() < 0.5 ? 'nav' : 'bottom';
+  return 'nav';
+}
+
+function surfaceFor(b) {
+  if (b.zone === 'bottom') return 'bottom';
+  if (b.zone === 'nav') return 'nav';
+  return b.surface === 'bottom' ? 'bottom' : 'nav';
+}
+
 function place(b, x, y, s) {
   b.pos.x = x;
   b.pos.y = y;
@@ -258,6 +279,7 @@ function applyLayer(b) {
   b.pet.style.zIndex = atHome ? HOME_Z : NAV_Z;
   b.pet.classList.toggle('in-nav', !atHome);
 }
+
 function applyColor(b, color) {
   if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) {
     b.pet.style.setProperty('--accent', color);
@@ -267,6 +289,7 @@ function applyColor(b, color) {
     b.pet.style.removeProperty('--accent-glow');
   }
 }
+
 function applyShape(b, shape) {
   const key = SHAPE_SVG[shape] ? shape : 'classic';
   if (b.shape === key) return;
@@ -329,6 +352,21 @@ function navMetrics(r) {
   };
 }
 
+function bottomMetrics(r) {
+  const h = NAV_H;
+  const s = h / BOT_H;
+  const w = BOT_W * s;
+  const minX = r.left + NAV_PAD;
+  return {
+    h,
+    s,
+    w,
+    y: r.top - h + BOTTOM_FEET,
+    minX,
+    maxX: Math.max(minX, r.right - w - NAV_PAD),
+  };
+}
+
 function obstaclesOf(nav) {
   const now = performance.now();
   if (now - obstacleCache.at < OBSTACLE_TTL_MS) return obstacleCache.list;
@@ -358,13 +396,29 @@ function freeSegments(m, obstacles) {
   return segs.filter((s) => s.hi - s.lo >= MIN_SEGMENT);
 }
 
-function layout() {
+function navLayout() {
   const nav = document.querySelector(NAV_SELECTOR);
   if (!nav) return null;
   const r = nav.getBoundingClientRect();
   if (!(r.width > 0 && r.height > 0)) return null;
   const m = navMetrics(r);
   return { r, m, segs: freeSegments(m, obstaclesOf(nav)) };
+}
+
+function bottomLayout() {
+  const el = document.querySelector(STATUS_SELECTOR);
+  let r = el ? el.getBoundingClientRect() : null;
+  if (!r || !(r.width > 0 && r.height > 0)) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    r = { left: 0, right: w, width: w, top: h - FALLBACK_BAR_H, bottom: h, height: FALLBACK_BAR_H };
+  }
+  const m = bottomMetrics(r);
+  return { r, m, segs: [{ lo: m.minX, hi: m.maxX }] };
+}
+
+function layout(surface) {
+  return surface === 'bottom' ? bottomLayout() : navLayout();
 }
 
 function segIndexAt(x, segs) {
@@ -401,11 +455,17 @@ function navXFor(segs, pref) {
   return segs[segs.length - 1].hi;
 }
 
-function navTarget(b) {
-  const L = layout();
+function surfaceTarget(b, surface, fromX) {
+  const L = layout(surface);
   if (!L) return null;
-  const x = navXFor(L.segs, b.pref);
-  return { x: x === null ? L.m.minX : x, y: L.m.y, s: L.m.s };
+  let x;
+  if (fromX === null || fromX === undefined) {
+    const px2 = navXFor(L.segs, b.pref);
+    x = px2 === null ? L.m.minX : px2;
+  } else {
+    x = L.segs.length ? nearestFree(fromX, L.segs) : L.m.minX;
+  }
+  return { x, y: L.m.y, s: L.m.s };
 }
 
 function frameHome(b) {
@@ -436,13 +496,13 @@ function stopMove(b, now) {
   setEyes(b, 0);
 }
 
-function startLeap(b, now, toX, navRect) {
+function startLeap(b, now, toX, barRect) {
   const r = b.roam;
   r.from = r.x;
   r.to = toX;
   r.t0 = now;
   r.dur = between(480 + Math.abs(toX - r.x) * 0.9, 520, 1400);
-  r.lift = Math.max(navRect.height * 0.9, 34);
+  r.lift = Math.max(barRect.height * 0.9, 34);
   r.dir = toX >= r.x ? 1 : -1;
   r.act = 'leap';
   setAct(b, 'air');
@@ -459,15 +519,26 @@ function pickNear(b, seg, lo, hi) {
   return between(t, seg.lo, seg.hi);
 }
 
-function pickNext(b, now, navRect, segs, idx) {
+function switchSurface(b) {
+  b.roam.hop = 0;
+  b.roam.act = 'idle';
+  b.dest = b.surface === 'bottom' ? 'nav' : 'bottom';
+  startJump(b);
+}
+
+function pickNext(b, now, barRect, segs, idx) {
   const r = b.roam;
+  if (b.zone === 'both' && Math.random() < SWITCH_CHANCE) {
+    switchSurface(b);
+    return;
+  }
   const seg = segs[idx];
   const others = segs.filter((s, i) => i !== idx);
   const width = seg.hi - seg.lo;
   const leapChance = width < 60 ? 0.7 : 0.28;
   if (others.length && Math.random() < leapChance) {
     const dst = others[Math.floor(Math.random() * others.length)];
-    startLeap(b, now, rand(dst.lo, dst.hi), navRect);
+    startLeap(b, now, rand(dst.lo, dst.hi), barRect);
     return;
   }
   if (width < 24) {
@@ -523,14 +594,14 @@ function finishLeap(b, now, segs) {
 }
 
 function frameRoam(b, now, dt) {
-  const L = layout();
+  const L = layout(b.surface);
   if (!L || !L.segs.length) {
     b.pet.classList.add('is-off');
     return;
   }
   b.pet.classList.remove('is-off');
   const r = b.roam;
-  const navRect = L.r;
+  const barRect = L.r;
   const m = L.m;
   const segs = L.segs;
   r.x = between(r.x, m.minX, m.maxX);
@@ -564,7 +635,7 @@ function frameRoam(b, now, dt) {
       idx = segIndexAt(nx, segs);
     } else {
       r.hop = 0;
-      startLeap(b, now, nx, navRect);
+      startLeap(b, now, nx, barRect);
       place(b, r.x, m.y, m.s);
       return;
     }
@@ -572,7 +643,8 @@ function frameRoam(b, now, dt) {
   const seg = segs[idx];
 
   if (r.act === 'idle') {
-    if (now >= r.until) pickNext(b, now, navRect, segs, idx);
+    if (now >= r.until) pickNext(b, now, barRect, segs, idx);
+    if (b.mode === 'jump') return;
   } else if (r.act === 'hop') {
     const k = (now - r.hopStart) / HOP_MS;
     if (k >= 1) {
@@ -606,6 +678,7 @@ function frame(b, now) {
   if (b.mode === 'home') frameHome(b);
   else if (b.mode === 'roam') frameRoam(b, now, dt);
   else return;
+  if (b.mode === 'jump') return;
   b.raf = requestAnimationFrame(b.tick);
 }
 
@@ -614,14 +687,16 @@ function ensureLoop(b) {
   b.raf = requestAnimationFrame(b.tick);
 }
 
-function land(b, toNav) {
-  b.mode = toNav ? 'roam' : 'home';
+function land(b, dest) {
+  const toSurface = dest !== 'home';
+  b.mode = toSurface ? 'roam' : 'home';
+  if (toSurface) b.surface = dest;
   setAct(b, 'idle');
   applyLayer(b);
   b.pet.classList.add('land');
   clearTimeout(b.landTimer);
   b.landTimer = setTimeout(() => b.pet.classList.remove('land'), 260);
-  if (toNav) {
+  if (toSurface) {
     b.roam.x = b.pos.x;
     b.roam.dir = 1;
     b.roam.act = 'idle';
@@ -635,21 +710,23 @@ function land(b, toNav) {
 function startJump(b) {
   cancelAnimationFrame(b.raf);
   b.raf = 0;
-  const toNav = b.dest === 'nav';
+  const wasRoam = b.mode === 'roam';
   b.mode = 'jump';
   b.pet.classList.remove('is-off');
   applyLayer(b);
   setAct(b, 'air');
   resetPose(b);
   const from = { x: b.pos.x, y: b.pos.y, s: b.pos.s };
+  const keepX = wasRoam ? from.x : null;
   const t0 = performance.now();
   const dur = reduceMotion() || !ideOn() ? 1 : JUMP_MS;
   const step = (now) => {
     b.raf = 0;
     if (b.leaving) return;
-    const to = toNav ? navTarget(b) : homePose(b);
+    const dest = b.dest;
+    const to = dest === 'home' ? homePose(b) : surfaceTarget(b, dest, keepX);
     if (!to) {
-      land(b, toNav);
+      land(b, dest);
       return;
     }
     const k = Math.max(0, Math.min(1, (now - t0) / dur));
@@ -660,7 +737,7 @@ function startJump(b) {
       b.raf = requestAnimationFrame(step);
       return;
     }
-    land(b, toNav);
+    land(b, dest);
   };
   b.raf = requestAnimationFrame(step);
 }
@@ -704,6 +781,8 @@ function createBot(cfg, spawn) {
     '<span class="ide-pet-name"></span>';
   document.body.appendChild(pet);
 
+  const zone = cleanZone(cfg.zone);
+  const surface = pickSurface(zone);
   const b = {
     id: cfg.id,
     name: cfg.name,
@@ -713,8 +792,11 @@ function createBot(cfg, spawn) {
     head: pet.querySelector('.pxb-head'),
     eyes: pet.querySelector('.pxb-eyes'),
     nameEl: pet.querySelector('.ide-pet-name'),
+    shape: 'classic',
+    zone,
+    surface,
     mode: 'home',
-    dest: home.hidden ? 'nav' : 'home',
+    dest: home.hidden ? surface : 'home',
     act: 'idle',
     raf: 0,
     last: 0,
@@ -743,16 +825,16 @@ function createBot(cfg, spawn) {
   b.nameEl.textContent = b.name;
 
   if (spawn) {
-    const t = b.dest === 'nav' ? navTarget(b) : homePose(b);
+    const t = b.dest === 'home' ? homePose(b) : surfaceTarget(b, b.dest, null);
     b.mode = 'jump';
     place(b, t ? t.x : window.innerWidth / 2, window.innerHeight + SPAWN_DROP, t ? t.s : 1);
     startJump(b);
     return b;
   }
 
-  b.mode = b.dest === 'nav' ? 'roam' : 'home';
+  b.mode = b.dest === 'home' ? 'home' : 'roam';
   if (b.mode === 'roam') {
-    const L = layout();
+    const L = layout(b.surface);
     if (L && L.segs.length) {
       b.roam.x = navXFor(L.segs, b.pref);
       place(b, b.roam.x, L.m.y, L.m.s);
@@ -762,6 +844,18 @@ function createBot(cfg, spawn) {
   applyLayer(b);
   ensureLoop(b);
   return b;
+}
+
+function reconcileZone(b) {
+  if (b.zone !== 'both') {
+    const want = b.zone;
+    b.surface = want;
+    if (b.dest === 'home' || b.dest === want) return;
+    b.dest = want;
+    if (b.mode === 'roam') startJump(b);
+    return;
+  }
+  if (b.dest !== 'home') b.surface = b.dest;
 }
 
 function sync(list, spawnNew) {
@@ -781,6 +875,11 @@ function sync(list, spawnNew) {
       existing.nameEl.textContent = cfg.name;
       applyColor(existing, cfg.color);
       applyShape(existing, cfg.shape);
+      const zone = cleanZone(cfg.zone);
+      if (existing.zone !== zone) {
+        existing.zone = zone;
+        reconcileZone(existing);
+      }
       continue;
     }
     const created = createBot(cfg, spawnNew);
@@ -795,8 +894,8 @@ function onBotsChanged(list) {
 }
 
 function retarget() {
-  const want = home.hidden ? 'nav' : 'home';
   bots.forEach((b) => {
+    const want = home.hidden ? surfaceFor(b) : 'home';
     if (want === b.dest) return;
     b.dest = want;
     startJump(b);
@@ -849,7 +948,7 @@ function makeGear() {
   btn.id = 'ideBotsBtn';
   btn.type = 'button';
   btn.className = 'view-mode-btn ide-bots-btn';
-  btn.title = 'Bots: add, rename, recolor, deactivate or remove welcome bots';
+  btn.title = 'Bots: add, rename, recolor, move, deactivate or remove welcome bots';
   btn.setAttribute('aria-label', 'Welcome bot settings');
   btn.innerHTML = GEAR_SVG;
   btn.addEventListener('click', () => botStore.openModal(onBotsChanged));
@@ -885,7 +984,7 @@ export function mount(root) {
   slot.setAttribute('aria-hidden', 'true');
   home.insertBefore(slot, home.firstChild);
 
-  addGears(root);
+  addGears();
   sync(botStore.loadBots(), false);
 
   const homeObserver = new MutationObserver(retarget);

@@ -14,7 +14,12 @@ const SHAPES = [
   ['twin', 'Twin head'],
   ['cyclops', 'Cyclops'],
 ];
-const DEFAULT_BOTS = [{ id: 'bot-1', name: 'ES Bot', active: true, color: null, shape: 'classic' }];
+const ZONES = [
+  ['nav', 'Navbar'],
+  ['bottom', 'Bottom'],
+  ['both', 'Both'],
+];
+const DEFAULT_BOTS = [{ id: 'bot-1', name: 'ES Bot', active: true, color: null, shape: 'classic', zone: 'nav' }];
 
 let overlay = null;
 
@@ -40,12 +45,23 @@ function cleanShape(value) {
   return SHAPES.some((s) => s[0] === value) ? value : 'classic';
 }
 
+function cleanZone(value) {
+  return ZONES.some((z) => z[0] === value) ? value : 'nav';
+}
+
 function escHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function cloneDefaults() {
-  return DEFAULT_BOTS.map((b) => ({ id: b.id, name: b.name, active: b.active, color: b.color, shape: b.shape }));
+  return DEFAULT_BOTS.map((b) => ({
+    id: b.id,
+    name: b.name,
+    active: b.active,
+    color: b.color,
+    shape: b.shape,
+    zone: b.zone,
+  }));
 }
 
 function themeColor() {
@@ -103,6 +119,7 @@ export function loadBots() {
       active: item.active !== false,
       color: cleanColor(item.color),
       shape: cleanShape(item.shape),
+      zone: cleanZone(item.zone),
     });
     if (out.length >= MAX_BOTS) break;
   }
@@ -139,7 +156,7 @@ export function openModal(onChange) {
         '<span class="ide-bs-master-label"></span>' +
         '<button type="button" class="ide-bs-btn ide-bs-master-btn"></button>' +
       '</div>' +
-      '<div class="ide-bs-hint">Deactivate hides a bot and keeps it in the list. Remove deletes it.</div>' +
+      '<div class="ide-bs-hint">Zone sets where a bot plays: the navbar, the bottom bar, or both (it jumps between them). Deactivate hides a bot, Remove deletes it.</div>' +
       '<div class="ide-bs-list"></div>' +
       '<div class="ide-bs-add">' +
         '<input class="ide-bs-name ide-bs-new" type="text" maxlength="24" placeholder="Name for a new bot" spellcheck="false" autocomplete="off" />' +
@@ -193,6 +210,20 @@ export function openModal(onChange) {
     dot.style.background = bot.active && bot.color ? bot.color : '';
   };
 
+  const makeSelect = (options, value, cls, title) => {
+    const sel = document.createElement('select');
+    sel.className = cls;
+    sel.title = title;
+    for (const o of options) {
+      const opt = document.createElement('option');
+      opt.value = o[0];
+      opt.textContent = o[1];
+      sel.appendChild(opt);
+    }
+    sel.value = value;
+    return sel;
+  };
+
   const render = () => {
     const bots = loadBots();
     listEl.innerHTML = '';
@@ -232,21 +263,21 @@ export function openModal(onChange) {
         input.value = item ? item.name : 'Bot';
       });
 
-      const shape = document.createElement('select');
-      shape.className = 'ide-bs-shape';
-      shape.title = 'Body style';
-      for (const s of SHAPES) {
-        const opt = document.createElement('option');
-        opt.value = s[0];
-        opt.textContent = s[1];
-        shape.appendChild(opt);
-      }
-      shape.value = bot.shape;
+      const shape = makeSelect(SHAPES, bot.shape, 'ide-bs-shape', 'Body style');
       shape.addEventListener('change', () => {
         const list = loadBots();
         const item = list.find((x) => x.id === bot.id);
         if (!item) return;
         item.shape = cleanShape(shape.value);
+        notify(list);
+      });
+
+      const zone = makeSelect(ZONES, bot.zone, 'ide-bs-shape ide-bs-zone', 'Where this bot plays: navbar, bottom, or both');
+      zone.addEventListener('change', () => {
+        const list = loadBots();
+        const item = list.find((x) => x.id === bot.id);
+        if (!item) return;
+        item.zone = cleanZone(zone.value);
         notify(list);
       });
 
@@ -314,7 +345,7 @@ export function openModal(onChange) {
         render();
       });
 
-      row.append(dot, input, shape, color, reset, toggle, del);
+      row.append(dot, input, shape, zone, color, reset, toggle, del);
       listEl.appendChild(row);
     }
     addBtn.disabled = bots.length >= MAX_BOTS;
@@ -325,7 +356,7 @@ export function openModal(onChange) {
     const list = loadBots();
     if (list.length >= MAX_BOTS) return;
     const name = cleanName(addIn.value, 'Bot ' + (list.length + 1));
-    list.push({ id: newId(list), name, active: true, color: null, shape: 'classic' });
+    list.push({ id: newId(list), name, active: true, color: null, shape: 'classic', zone: 'nav' });
     addIn.value = '';
     notify(list);
     render();
