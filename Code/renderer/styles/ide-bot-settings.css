@@ -215,6 +215,29 @@ body.ide-mode .view-mode-btn.ide-bots-btn {
 .ide-bs-overlay.behind {
   visibility: hidden;
 }
+.ide-bs-master {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px 0;
+}
+.ide-bs-master-label {
+  font: 700 12px var(--font-mono);
+  color: var(--text-primary);
+}
+.ide-bs-master-btn {
+  min-width: 124px;
+}
+.ide-bs-list.all-off {
+  opacity: 0.5;
+}
+.ide-welcome-home.ide-pxw.no-bots .ide-welcome-logo {
+  display: block;
+}
+.ide-pxw.no-bots .ide-pxslot {
+  display: none;
+}
 
 .ide-bs-add {
   display: flex;
