@@ -247,6 +247,12 @@ body.ide-mode .view-mode-btn.ide-bots-btn {
 .ide-bs-shape:focus {
   border-color: var(--accent);
 }
+.ide-bs-card {
+  width: 800px;
+}
+.ide-bs-zone {
+  width: 84px;
+}
 
 .ide-bs-list.all-off {
   opacity: 0.5;
