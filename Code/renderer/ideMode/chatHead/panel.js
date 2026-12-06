@@ -1,6 +1,8 @@
 import { listFunctions, saveFunction, removeFunction, newId, parseFolders } from './store.js';
+import { checkFunctions, resetAvailability } from './availability.js';
 import { createBot, botColor, botMood } from '../../automationTool/pixelBot.js';
 import { computeSteps, stateLabel, categoryOf, timeAgo } from '../../automationTool/flow.js';
+import { state as appState } from '../../app_manager/appState.js';
 import { state as wsState, loadAll, flushSave } from '../../workspace/workspaceStore.js';
 import {
   BOARD_STATUSES,
@@ -39,6 +41,14 @@ function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function currentRepo() {
+  return appState.selectedRepoPath || '';
+}
+
+function availSig(fns) {
+  return currentRepo() + '#' + fns.map((f) => f.id + ':' + (f.folders || []).join('|')).join(';');
+}
+
 export function createPanel(opts) {
   const el = document.createElement('div');
   el.id = 'ideHdPanel';
@@ -56,6 +66,10 @@ export function createPanel(opts) {
   let autoToken = 0;
   let autoTimer = 0;
   let autoFetching = false;
+  let avail = { sig: '', map: new Map(), ready: false };
+  let availToken = 0;
+  let availPending = '';
+  let showAll = false;
 
   function tabsHtml() {
     return '<div class="ide-hd-tabs">' +
@@ -83,30 +97,78 @@ export function createPanel(opts) {
     autoTimer = setInterval(refreshAutomation, AUTO_POLL_MS);
   }
 
+  async function refreshAvail(fns, sig) {
+    const token = ++availToken;
+    availPending = sig;
+    let map;
+    try {
+      map = await checkFunctions(currentRepo(), fns);
+    } catch (err) {
+      map = new Map();
+    }
+    if (token !== availToken) return;
+    availPending = '';
+    avail = { sig, map, ready: true };
+    if (!el.hidden && tab === 'functions' && !editing) renderList();
+  }
+
   function renderList() {
     editing = null;
     const fns = listFunctions();
+    const sig = availSig(fns);
+    if (avail.sig !== sig && availPending !== sig) refreshAvail(fns, sig);
+    if (!avail.ready) {
+      el.innerHTML =
+        tabsHtml() +
+        '<div class="ide-hd-list"><div class="ide-hd-empty">Checking which functions fit this codebase...</div></div>' +
+        '<div class="ide-hd-msg"></div>' +
+        '<div class="ide-hd-foot"><button type="button" class="ide-hd-add" data-act="new">+ New function</button></div>';
+      return;
+    }
+    const infoOf = (fn) => avail.map.get(fn.id) || null;
+    const usable = (fn) => {
+      const info = infoOf(fn);
+      return !info || info.ok;
+    };
+    const hiddenFns = fns.filter((fn) => !usable(fn));
+    const shown = showAll ? fns : fns.filter(usable);
     let rows = '';
-    for (const fn of fns) {
-      const sub = fn.folders && fn.folders.length ? fn.folders.join(', ') : 'whole repo';
+    for (const fn of shown) {
+      const info = infoOf(fn);
+      const off = !!(info && !info.ok);
+      const folders = fn.folders || [];
+      let sub = folders.length ? folders.join(', ') : 'whole repo';
+      if (info && info.ok && info.missing.length) {
+        sub = info.found.join(', ') + ' (not found: ' + info.missing.join(', ') + ')';
+      }
       const kind = fn.files === false ? 'Folders' : 'Structure';
       const busy = busyId === fn.id;
-      rows += '<div class="ide-hd-row" data-id="' + esc(fn.id) + '" style="--bot:' + botColor(fn.id) + '">' +
+      let agent = kind + ': ' + sub;
+      if (off) agent = 'Not in this codebase: ' + sub;
+      if (busy) agent = 'Running...';
+      rows += '<div class="ide-hd-row' + (off ? ' off' : '') + '" data-id="' + esc(fn.id) + '" style="--bot:' + botColor(fn.id) + '">' +
         '<span class="ide-hd-bot" data-bot="' + esc(fn.id) + '" data-mood="' + (busy ? 'active' : 'idle') + '"></span>' +
         '<div class="ide-hd-info">' +
           '<div class="ide-hd-name">' + esc(fn.name) + '</div>' +
-          '<div class="ide-hd-agent">' + (busy ? 'Running...' : kind + ': ' + esc(sub)) + '</div>' +
+          '<div class="ide-hd-agent">' + esc(agent) + '</div>' +
         '</div>' +
-        '<button type="button" class="ide-hd-run" data-act="run" title="Run and copy to clipboard">' + (busy ? '...' : RUN_ICON) + '</button>' +
+        '<button type="button" class="ide-hd-run" data-act="run" title="Run and copy to clipboard"' + (off ? ' disabled' : '') + '>' + (busy ? '...' : RUN_ICON) + '</button>' +
         '<button type="button" class="ide-hd-mini" data-act="edit">Edit</button>' +
         '<button type="button" class="ide-hd-mini del" data-act="del">Del</button>' +
       '</div>';
     }
+    let empty = 'No functions yet.';
+    if (fns.length && !shown.length) {
+      empty = 'No function fits this codebase. ' + hiddenFns.length + ' hidden because their folders were not found.';
+    }
+    const toggle = hiddenFns.length
+      ? '<button type="button" class="ide-hd-mini" data-act="togglehidden">' + (showAll ? 'Hide unavailable' : 'Show hidden (' + hiddenFns.length + ')') + '</button>'
+      : '';
     el.innerHTML =
       tabsHtml() +
-      '<div class="ide-hd-list">' + (rows || '<div class="ide-hd-empty">No functions yet.</div>') + '</div>' +
+      '<div class="ide-hd-list">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
       '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
-      '<div class="ide-hd-foot"><button type="button" class="ide-hd-add" data-act="new">+ New function</button></div>';
+      '<div class="ide-hd-foot">' + toggle + '<button type="button" class="ide-hd-add" data-act="new">+ New function</button></div>';
     mountBots();
   }
 
@@ -228,8 +290,7 @@ export function createPanel(opts) {
     '</div>';
   }
 
-  
-async function openAutomationPage(newTicket) {
+  async function openAutomationPage(newTicket) {
     try {
       const mod = await import('../../automationTool/index.js');
       if (newTicket) mod.requestNewTicket();
@@ -241,74 +302,75 @@ async function openAutomationPage(newTicket) {
       renderAutomationView();
     }
   }
-function renderAutomationView() {
-  editing = null;
-  const previousList = el.querySelector('.ide-hd-list[data-filter]');
-  const previousScroll = previousList && previousList.dataset.filter === autoFilter ? previousList.scrollTop : 0;
-  const sorted = autoTickets.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-  const groups = [
-    { label: 'Running', color: AUTO_CATEGORY_COLORS.active, items: sorted.filter((t) => autoCategory(t) === 'active') },
-    { label: 'Ready to review', color: AUTO_CATEGORY_COLORS.review, items: sorted.filter((t) => autoCategory(t) === 'review') },
-    { label: 'Errors', color: AUTO_CATEGORY_COLORS.failed, items: sorted.filter((t) => autoCategory(t) === 'failed' && t.state !== 'cancelled') },
-  ].filter((group) => group.items.length);
-  const currentCount = groups.reduce((total, group) => total + group.items.length, 0);
-  let chips = '';
-  for (const f of AUTO_FILTERS) {
-    const isCurrent = f.key === 'active';
-    let n = sorted.length;
-    if (isCurrent) n = currentCount;
-    else if (f.key !== 'all') n = sorted.filter((t) => autoCategory(t) === f.key).length;
-    chips += '<button type="button" class="ide-hd-chip' + (f.key === autoFilter ? ' on' : '') + '" data-act="achip" data-filter="' + f.key + '" style="--chip:' + f.color + '">' +
-      esc(isCurrent ? 'Current' : f.label) + '<span class="ide-hd-chip-count">' + n + '</span></button>';
-  }
-  let rows = '';
-  if (autoFilter === 'active') {
-    for (const group of groups) {
-      rows += '<div class="ide-hd-section" style="--chip:' + group.color + '">' + esc(group.label) +
-        '<span class="ide-hd-chip-count">' + group.items.length + '</span></div>';
-      for (const t of group.items) rows += autoRow(t);
+
+  function renderAutomationView() {
+    editing = null;
+    const previousList = el.querySelector('.ide-hd-list[data-filter]');
+    const previousScroll = previousList && previousList.dataset.filter === autoFilter ? previousList.scrollTop : 0;
+    const sorted = autoTickets.slice().sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+    const groups = [
+      { label: 'Running', color: AUTO_CATEGORY_COLORS.active, items: sorted.filter((t) => autoCategory(t) === 'active') },
+      { label: 'Ready to review', color: AUTO_CATEGORY_COLORS.review, items: sorted.filter((t) => autoCategory(t) === 'review') },
+      { label: 'Errors', color: AUTO_CATEGORY_COLORS.failed, items: sorted.filter((t) => autoCategory(t) === 'failed' && t.state !== 'cancelled') },
+    ].filter((group) => group.items.length);
+    const currentCount = groups.reduce((total, group) => total + group.items.length, 0);
+    let chips = '';
+    for (const f of AUTO_FILTERS) {
+      const isCurrent = f.key === 'active';
+      let n = sorted.length;
+      if (isCurrent) n = currentCount;
+      else if (f.key !== 'all') n = sorted.filter((t) => autoCategory(t) === f.key).length;
+      chips += '<button type="button" class="ide-hd-chip' + (f.key === autoFilter ? ' on' : '') + '" data-act="achip" data-filter="' + f.key + '" style="--chip:' + f.color + '">' +
+        esc(isCurrent ? 'Current' : f.label) + '<span class="ide-hd-chip-count">' + n + '</span></button>';
     }
-  } else {
-    const shown = autoFilter === 'all' ? sorted : sorted.filter((t) => autoCategory(t) === autoFilter);
-    for (const t of shown) rows += autoRow(t);
-  }
-  const activeFilter = AUTO_FILTERS.find((f) => f.key === autoFilter);
-  let empty = 'No automation tickets yet.';
-  if (sorted.length) {
-    empty = autoFilter === 'active'
-      ? 'Nothing running, ready to review or in error.'
-      : 'Nothing in ' + (activeFilter ? activeFilter.label : 'this view') + '.';
-  }
-  el.innerHTML =
-    tabsHtml() +
-    '<div class="ide-hd-list" data-filter="' + esc(autoFilter) + '">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
-    '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
-    '<div class="ide-hd-chips">' + chips + '</div>' +
-    '<div class="ide-hd-foot">' +
-      '<button type="button" class="ide-hd-mini" data-act="auto-page">Open Automation page</button>' +
-      '<button type="button" class="ide-hd-add" data-act="auto-new">+ Add ticket</button>' +
-    '</div>';
-  el.querySelector('[data-act="auto-page"]').addEventListener('click', () => openAutomationPage(false));
-  el.querySelector('[data-act="auto-new"]').addEventListener('click', () => openAutomationPage(true));
-  el.querySelectorAll('.ide-hd-list .ide-hd-row').forEach((row) => {
-    const openTicket = () => {
-      document.dispatchEvent(new CustomEvent('automation:open', { detail: { ticketId: row.dataset.id } }));
-      opts.onClose();
-    };
-    row.style.cursor = 'pointer';
-    row.title = 'Open ticket details';
-    row.tabIndex = 0;
-    row.setAttribute('role', 'button');
-    row.addEventListener('click', openTicket);
-    row.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      openTicket();
+    let rows = '';
+    if (autoFilter === 'active') {
+      for (const group of groups) {
+        rows += '<div class="ide-hd-section" style="--chip:' + group.color + '">' + esc(group.label) +
+          '<span class="ide-hd-chip-count">' + group.items.length + '</span></div>';
+        for (const t of group.items) rows += autoRow(t);
+      }
+    } else {
+      const shown = autoFilter === 'all' ? sorted : sorted.filter((t) => autoCategory(t) === autoFilter);
+      for (const t of shown) rows += autoRow(t);
+    }
+    const activeFilter = AUTO_FILTERS.find((f) => f.key === autoFilter);
+    let empty = 'No automation tickets yet.';
+    if (sorted.length) {
+      empty = autoFilter === 'active'
+        ? 'Nothing running, ready to review or in error.'
+        : 'Nothing in ' + (activeFilter ? activeFilter.label : 'this view') + '.';
+    }
+    el.innerHTML =
+      tabsHtml() +
+      '<div class="ide-hd-list" data-filter="' + esc(autoFilter) + '">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
+      '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
+      '<div class="ide-hd-chips">' + chips + '</div>' +
+      '<div class="ide-hd-foot">' +
+        '<button type="button" class="ide-hd-mini" data-act="auto-page">Open Automation page</button>' +
+        '<button type="button" class="ide-hd-add" data-act="auto-new">+ Add ticket</button>' +
+      '</div>';
+    el.querySelector('[data-act="auto-page"]').addEventListener('click', () => openAutomationPage(false));
+    el.querySelector('[data-act="auto-new"]').addEventListener('click', () => openAutomationPage(true));
+    el.querySelectorAll('.ide-hd-list .ide-hd-row').forEach((row) => {
+      const openTicket = () => {
+        document.dispatchEvent(new CustomEvent('automation:open', { detail: { ticketId: row.dataset.id } }));
+        opts.onClose();
+      };
+      row.style.cursor = 'pointer';
+      row.title = 'Open ticket details';
+      row.tabIndex = 0;
+      row.setAttribute('role', 'button');
+      row.addEventListener('click', openTicket);
+      row.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        openTicket();
+      });
     });
-  });
-  mountBots();
-  el.querySelector('.ide-hd-list').scrollTop = previousScroll;
-}
+    mountBots();
+    el.querySelector('.ide-hd-list').scrollTop = previousScroll;
+  }
 
   async function fetchAutomation() {
     const api = window.electronAPI && window.electronAPI.automationTickets;
@@ -460,6 +522,11 @@ function renderAutomationView() {
       render();
       return;
     }
+    if (act === 'togglehidden') {
+      showAll = !showAll;
+      renderList();
+      return;
+    }
     if (act === 'chip') {
       boardStatus = b.dataset.status;
       msg = '';
@@ -522,6 +589,14 @@ function renderAutomationView() {
     }
   });
 
+  document.addEventListener('repo:switched', () => {
+    avail = { sig: '', map: new Map(), ready: false };
+    availPending = '';
+    showAll = false;
+    resetAvailability();
+    if (!el.hidden && tab === 'functions' && !editing) renderList();
+  });
+
   renderList();
 
   return {
@@ -529,6 +604,8 @@ function renderAutomationView() {
     isOpen: () => !el.hidden,
     open: () => {
       el.hidden = false;
+      resetAvailability();
+      avail.sig = '';
       if (!editing) render();
     },
     close: () => {
