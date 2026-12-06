@@ -230,11 +230,30 @@ function watchMode() {
   mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 }
 
+let ensureTimer = 0;
+
+function scheduleEnsure() {
+  if (ensureTimer) return;
+  ensureTimer = setTimeout(() => {
+    ensureTimer = 0;
+    ensure();
+  }, 80);
+}
+
+function watchNav() {
+  if (typeof MutationObserver !== 'function') return;
+  const row = navRow();
+  if (row) new MutationObserver(scheduleEnsure).observe(row, { childList: true, subtree: true });
+  const body = document.querySelector('.app-body');
+  if (body) new MutationObserver(scheduleEnsure).observe(body, { childList: true });
+}
+
 function run() {
   injectCss();
   ensure();
   watchMode();
-  setInterval(ensure, 1000);
+  watchNav();
+  setInterval(ensure, 3000);
 }
 
 export function init() {

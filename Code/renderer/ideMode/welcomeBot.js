@@ -13,9 +13,7 @@ const BOTTOM_FEET = 2;
 const FALLBACK_BAR_H = 24;
 const OBSTACLE_GAP = 6;
 const MIN_SEGMENT = 10;
-const OBSTACLE_TTL_MS = 250;
-const LAYOUT_TTL_MS = 40;
-const HEARTBEAT_MS = 2000;
+const HEARTBEAT_MS = 10000;
 const JUMP_MS = 760;
 const HOP_MS = 520;
 const WALK_SPEED = 46;
@@ -192,6 +190,17 @@ const SHAPE_SVG = {
   twin: BOT_TWIN,
   cyclops: BOT_CYCLOPS,
 };
+const shapeTpl = {};
+
+function shapeNode(key) {
+  let tpl = shapeTpl[key];
+  if (!tpl) {
+    tpl = document.createElement('template');
+    tpl.innerHTML = SHAPE_SVG[key];
+    shapeTpl[key] = tpl;
+  }
+  return tpl.content.firstElementChild.cloneNode(true);
+}
 
 const reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 let reduced = !!(reduceQuery && reduceQuery.matches);
@@ -245,6 +254,11 @@ export function lookAt(dx, dy) {
 function reduceMotion() {
   return reduced;
 }
+const focusState = { on: typeof document.hasFocus === 'function' ? document.hasFocus() : true };
+
+function paused() {
+  return document.hidden || !focusState.on;
+}
 
 function ideOn() {
   return document.body.classList.contains('ide-mode');
@@ -283,7 +297,7 @@ function stopLoop() {
 function wake() {
   clearTimeout(timerId);
   timerId = 0;
-  if (rafId || !bots.size || !ideOn() || document.hidden) return;
+  if (rafId || !bots.size || !ideOn() || paused()) return;
   rafId = requestAnimationFrame(loop);
 }
 
@@ -348,7 +362,7 @@ function applyShape(b, shape) {
   const key = SHAPE_SVG[shape] ? shape : 'classic';
   if (b.shape === key) return;
   b.shape = key;
-  b.flip.innerHTML = SHAPE_SVG[key];
+  b.flip.replaceChildren(shapeNode(key));
   b.head = b.pet.querySelector('.pxb-head');
   b.eyes = b.pet.querySelector('.pxb-eyes');
   b.headTf = '';
@@ -445,15 +459,14 @@ function bottomMetrics(r) {
 }
 
 function obstaclesOf(nav) {
-  const now = performance.now();
-  if (now - obstacleCache.at < OBSTACLE_TTL_MS) return obstacleCache.list;
+  if (obstacleCache.at) return obstacleCache.list;
   const list = [];
   nav.querySelectorAll(OBSTACLE_SELECTOR).forEach((el) => {
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
     list.push([r.left, r.right]);
   });
-  obstacleCache = { at: now, list };
+  obstacleCache = { at: 1, list };
   return list;
 }
 
@@ -495,15 +508,12 @@ function bottomLayout() {
 }
 
 function getLayout(surface) {
-  const now = performance.now();
-  if (now - layoutCache.at > LAYOUT_TTL_MS) {
-    layoutCache = { at: now, nav: undefined, bottom: undefined };
-  }
   const key = surface === 'bottom' ? 'bottom' : 'nav';
-  if (layoutCache[key] === undefined) {
-    layoutCache[key] = key === 'bottom' ? bottomLayout() : navLayout();
-  }
-  return layoutCache[key];
+  const hit = layoutCache[key];
+  if (hit) return hit;
+  const made = key === 'bottom' ? bottomLayout() : navLayout();
+  if (made) layoutCache[key] = made;
+  return made;
 }
 
 function segIndexAt(x, segs) {
@@ -1066,9 +1076,12 @@ function updateLook() {
 }
 
 function onPointer(e) {
+  const dx = e.clientX - px;
+  const dy = e.clientY - py;
+  if (dx * dx + dy * dy < 16) return;
   px = e.clientX;
   py = e.clientY;
-  if (lookRaf || document.hidden || !hasHomeBots()) return;
+  if (lookRaf || paused() || !hasHomeBots()) return;
   lookRaf = requestAnimationFrame(updateLook);
 }
 
@@ -1101,21 +1114,37 @@ function onClick(e) {
   }
 }
 
+let invalidateTimer = 0;
+
+function scheduleInvalidate() {
+  if (invalidateTimer) return;
+  invalidateTimer = setTimeout(() => {
+    invalidateTimer = 0;
+    invalidateLayout();
+    markAll(true);
+    wake();
+  }, 60);
+}
+
 function onResize() {
-  invalidateLayout();
-  markAll(true);
-  wake();
+  scheduleInvalidate();
 }
 
 function onVisibility() {
-  document.body.classList.toggle('ide-bots-paused', document.hidden);
-  if (document.hidden) {
+  const off = paused();
+  document.body.classList.toggle('ide-bots-paused', off);
+  if (off) {
     stopLoop();
     return;
   }
   invalidateLayout();
   markAll(true);
   wake();
+}
+
+function onFocusChange(on) {
+  focusState.on = on;
+  onVisibility();
 }
 
 function onHeartbeat() {
@@ -1152,6 +1181,29 @@ function addGears() {
 
 export function openSettings() {
   botStore.openModal(onBotsChanged);
+}
+
+export function watchChrome() {
+  const nav = document.querySelector(NAV_SELECTOR);
+  if (nav) {
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(scheduleInvalidate).observe(nav, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'hidden'],
+      });
+    }
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(scheduleInvalidate);
+      ro.observe(nav);
+      Array.from(nav.children).forEach((c) => ro.observe(c));
+    }
+  }
+  const status = document.querySelector(STATUS_SELECTOR);
+  if (status && typeof ResizeObserver === 'function') {
+    new ResizeObserver(scheduleInvalidate).observe(status);
+  }
 }
 
 export function mount(root) {
@@ -1194,6 +1246,9 @@ export function mount(root) {
   }
   window.addEventListener('resize', onResize, { passive: true });
   document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('blur', () => onFocusChange(false));
+  window.addEventListener('focus', () => onFocusChange(true));
+  watchChrome();
   setInterval(onHeartbeat, HEARTBEAT_MS);
 
   window.addEventListener('pointermove', onPointer, { capture: true, passive: true });
