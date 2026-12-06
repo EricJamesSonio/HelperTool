@@ -229,6 +229,25 @@ body.ide-mode .view-mode-btn.ide-bots-btn {
 .ide-bs-master-btn {
   min-width: 124px;
 }
+.ide-bs-card {
+  width: 700px;
+}
+.ide-bs-shape {
+  flex: 0 0 auto;
+  width: 96px;
+  padding: 5px 6px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  outline: 0;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font: 12px var(--font-mono);
+  cursor: pointer;
+}
+.ide-bs-shape:focus {
+  border-color: var(--accent);
+}
+
 .ide-bs-list.all-off {
   opacity: 0.5;
 }
