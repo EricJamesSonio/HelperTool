@@ -130,3 +130,11 @@ body:not(.ide-mode) .ide-pet,
   .ide-pet-flip { transition: none; }
   .ide-pet * { animation: none !important; }
 }
+.ide-pet.in-nav svg {
+  filter: none;
+}
+.ide-pet.in-nav.is-idle:not(.happy) .pxb-bob,
+.ide-pet.in-nav.is-idle:not(.happy) .pxb-tip,
+.ide-pet.in-nav.is-idle:not(.happy) .pxb-eye {
+  animation: none;
+}

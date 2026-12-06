@@ -254,7 +254,7 @@ export function lookAt(dx, dy) {
 function reduceMotion() {
   return reduced;
 }
-const focusState = { on: typeof document.hasFocus === 'function' ? document.hasFocus() : true };
+const focusState = { on: true };
 
 function paused() {
   return document.hidden || !focusState.on;
@@ -709,7 +709,8 @@ function stepRoam(b, now, dt) {
   const L = getLayout(b.surface);
   if (!L || !L.segs.length) {
     b.pet.classList.add('is-off');
-    b.nextAt = Infinity;
+    b.recheck = true;
+    b.nextAt = now + 1000;
     return false;
   }
   b.pet.classList.remove('is-off');
@@ -1183,6 +1184,16 @@ export function openSettings() {
   botStore.openModal(onBotsChanged);
 }
 
+export let mainRo = null;
+let mainEl = null;
+
+function observeMainChildren() {
+  if (!mainEl || typeof ResizeObserver !== 'function') return;
+  if (!mainRo) mainRo = new ResizeObserver(scheduleInvalidate);
+  mainRo.disconnect();
+  Array.from(mainEl.children).forEach((c) => mainRo.observe(c));
+}
+
 export function watchChrome() {
   const nav = document.querySelector(NAV_SELECTOR);
   if (nav) {
@@ -1204,6 +1215,13 @@ export function watchChrome() {
   if (status && typeof ResizeObserver === 'function') {
     new ResizeObserver(scheduleInvalidate).observe(status);
   }
+  if (mainEl && typeof MutationObserver === 'function') {
+    new MutationObserver(() => {
+      observeMainChildren();
+      scheduleInvalidate();
+    }).observe(mainEl, { childList: true });
+    observeMainChildren();
+  }
 }
 
 export function mount(root) {
@@ -1212,6 +1230,7 @@ export function mount(root) {
   mounted = true;
   injectCss();
   home = homeEl;
+  mainEl = root;
   home.classList.add('ide-pxw');
   wasIde = ideOn();
 
