@@ -1,0 +1,221 @@
+.ide-pet-name {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-top: 4px;
+  padding: 1px 8px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: 700 11px/16px var(--font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ide-pet.in-nav .ide-pet-name {
+  display: none;
+}
+
+.ide-bot-gear {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font: 600 11px/16px var(--font-mono);
+  cursor: pointer;
+}
+.ide-bot-gear:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ide-bot-gear svg {
+  display: block;
+}
+.ide-bot-gear-welcome {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+}
+.ide-bot-gear-status {
+  height: 18px;
+  padding: 0 6px;
+}
+.view-mode-btn.ide-bots-btn {
+  display: none;
+  align-items: center;
+  gap: 6px;
+}
+body.ide-mode .view-mode-btn.ide-bots-btn {
+  display: inline-flex;
+}
+.view-mode-btn.ide-bots-btn svg {
+  display: block;
+}
+
+.ide-bs-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+.ide-bs-card {
+  width: 460px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+  border: 2px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  box-shadow: 6px 6px 0 var(--accent-dim);
+}
+.ide-bs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-default);
+}
+.ide-bs-title {
+  font: 800 14px/1.2 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.ide-bs-x {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ide-bs-x:hover {
+  color: var(--accent);
+}
+.ide-bs-hint {
+  padding: 8px 14px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ide-bs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px;
+}
+.ide-bs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ide-bs-row.off .ide-bs-name {
+  opacity: 0.55;
+}
+.ide-bs-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  background: var(--green);
+}
+.ide-bs-row.off .ide-bs-dot {
+  background: var(--text-muted);
+}
+.ide-bs-name {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  outline: 0;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font: 12px var(--font-mono);
+}
+.ide-bs-name:focus {
+  border-color: var(--accent);
+}
+.ide-bs-state {
+  width: 52px;
+  flex: 0 0 52px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.ide-bs-btn {
+  flex: 0 0 auto;
+  min-width: 74px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: 600 12px var(--font-mono);
+  cursor: pointer;
+}
+.ide-bs-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ide-bs-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ide-bs-remove:hover {
+  border-color: var(--red);
+  color: var(--red);
+}
+.ide-bs-card {
+  width: 580px;
+}
+.ide-bs-color {
+  width: 32px;
+  height: 28px;
+  flex: 0 0 32px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  background: var(--bg-base);
+  cursor: pointer;
+}
+.ide-bs-reset {
+  min-width: 0;
+  padding: 5px 8px;
+}
+.ide-bs-toggle {
+  min-width: 88px;
+}
+.ide-bs-deactivate:hover {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+.ide-bs-activate:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+.ide-bs-empty {
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ide-bs-add {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--border-default);
+}
