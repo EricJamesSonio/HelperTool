@@ -338,3 +338,13 @@
   background: color-mix(in srgb, var(--red) 80%, #fff);
   transform: scale(1.12);
 }
+.shortcut-setup-footer .shortcut-setup-btn-add {
+  margin-right: auto;
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: transparent;
+}
+.shortcut-setup-footer .shortcut-setup-btn-add:hover {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+}

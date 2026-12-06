@@ -58,7 +58,7 @@ body[data-ide-theme][data-ide-chrome="1"] #ideActivityBar {
   gap: 2px;
 }
 
-#ideActivityBar .ide-ab-group > button {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button {
   position: relative !important;
   top: auto !important;
   left: auto !important;
@@ -82,32 +82,24 @@ body[data-ide-theme][data-ide-chrome="1"] #ideActivityBar {
   transition: color 0.12s, background 0.12s;
 }
 
-#ideActivityBar .ide-ab-group > button:is([hidden], [style*="display: none"], [style*="display:none"]) {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button:is([hidden], [style*="display: none"], [style*="display:none"]) {
   display: none !important;
 }
 
-#ideActivityBar .ide-ab-group > button:hover {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button:hover {
   background: var(--bg-hover) !important;
   color: var(--text-primary);
 }
 
-#ideActivityBar .ide-ab-group > button:is(.on, .is-open, .open, .active) {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button:is(.on, .is-open, .open, .active) {
   color: var(--text-primary);
 }
 
-#ideActivityBar .ide-ab-group > button.is-live {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button.is-live {
   color: var(--accent);
 }
 
-#ideActivityBar .ide-ab-group > button.shortcut-configured {
-  color: var(--text-secondary);
-}
-
-#ideActivityBar .ide-ab-group > button.shortcut-running {
-  color: var(--green);
-}
-
-#ideActivityBar .ide-ab-group > button svg {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button svg {
   display: block;
   width: 22px;
   height: 22px;
@@ -118,7 +110,7 @@ body[data-ide-theme][data-ide-chrome="1"] #ideActivityBar {
   display: none !important;
 }
 
-#ideActivityBar .ide-ab-group > button::before {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button::before {
   content: '';
   position: absolute;
   top: 10px;
@@ -130,12 +122,12 @@ body[data-ide-theme][data-ide-chrome="1"] #ideActivityBar {
   transition: opacity 0.12s;
 }
 
-body.ide-sb-right #ideActivityBar .ide-ab-group > button::before {
+body.ide-sb-right #ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button::before {
   left: auto;
   right: 0;
 }
 
-#ideActivityBar .ide-ab-group > button:is(.on, .is-open, .open, .active)::before {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button:is(.on, .is-open, .open, .active)::before {
   opacity: 1;
 }
 
@@ -165,7 +157,8 @@ body.ide-mode.ide-sb-right .rl-overlay {
   left: 0 !important;
   right: 48px !important;
 }
-#ideActivityBar .ide-ab-group > button:has(> svg) > :not(svg) {
+
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button:has(> svg) > :not(svg) {
   position: absolute;
   right: 7px;
   bottom: 6px;
@@ -177,79 +170,51 @@ body.ide-mode.ide-sb-right .rl-overlay {
   pointer-events: none;
 }
 
-#ideActivityBar .ide-ab-group > button:has(> svg) > svg {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button:has(> svg) > svg {
   flex: 0 0 22px;
   width: 22px;
   height: 22px;
 }
 
-#ideActivityBar .ide-ab-group > button {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button {
   overflow: visible;
   line-height: 1;
 }
 
-#ideActivityBar .ide-ab-group > button.ide-auto-btn {
+/* Purple automation button: same plain slot as the others, only the color differs. */
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button.ide-auto-btn {
   color: var(--purple, #bc8cff) !important;
-  background: rgba(139, 92, 246, 0.18) !important;
-  border-radius: 8px !important;
-  box-shadow: inset 0 0 0 1px rgba(188, 140, 255, 0.42), 0 0 12px rgba(139, 92, 246, 0.24) !important;
 }
 
-#ideActivityBar .ide-ab-group > button.ide-auto-btn:hover {
-  color: #e4d4ff !important;
-  background: rgba(139, 92, 246, 0.3) !important;
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button.ide-auto-btn:hover {
+  color: #d9c2ff !important;
 }
 
-#ideActivityBar .ide-ab-group > button.ide-auto-btn::before {
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button.ide-auto-btn::before {
   background: var(--purple, #bc8cff) !important;
 }
 
-/* Floating shortcut tiles (Server / Client / custom).
-   Inset from the rail edges so the highlight is never clipped. */
-#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom) {
-  width: 38px !important;
-  height: 38px !important;
-  margin: 3px 5px !important;
-  border-radius: 8px !important;
-  color: var(--sc) !important;
-  background: var(--sc-dim) !important;
-  border: 1px solid var(--sc-border) !important;
+/* Server / Client / custom shortcut buttons: plain icon in the same slot as the
+   others. The color comes from --sc. No tile, no border, no outline. */
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button.shortcut-btn.shortcut-running {
   box-shadow: none !important;
-  overflow: visible;
 }
 
-#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom):hover {
-  color: var(--sc) !important;
-  background: color-mix(in srgb, var(--sc) 30%, transparent) !important;
-  border-color: var(--sc) !important;
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button.shortcut-btn.shortcut-running svg {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--sc) 70%, transparent));
 }
 
-#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom)::before {
-  display: none;
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button.shortcut-btn.shortcut-running::after {
+  top: 9px;
+  right: 11px;
 }
 
-#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom).shortcut-unconfigured {
-  background: transparent !important;
-  border-style: dashed !important;
-  opacity: 0.65;
+#ideActivityBar :is(.ide-ab-group, .shortcut-extras) > button.shortcut-btn.shortcut-custom {
+  font-size: 12px;
+  font-weight: 800;
 }
 
-#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom).shortcut-unconfigured:hover {
-  opacity: 1;
-}
-
-#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom).shortcut-running {
-  color: var(--sc) !important;
-  background: color-mix(in srgb, var(--sc) 24%, transparent) !important;
-  border-color: var(--sc) !important;
-  box-shadow: inset 0 0 0 1px var(--sc), 0 0 6px color-mix(in srgb, var(--sc) 55%, transparent) !important;
-}
-
-#ideActivityBar .ide-ab-group > button.shortcut-btn:is(#serverBtn, #clientBtn, .shortcut-custom).shortcut-running::after {
-  top: 4px;
-  right: 4px;
-}
-
-#ideActivityBar .ide-ab-group > button.shortcut-btn.shortcut-custom {
-  font-size: 11px;
+#ideActivityBar .shortcut-custom-del {
+  top: 6px;
+  right: 6px;
 }
