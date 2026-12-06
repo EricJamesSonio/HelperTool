@@ -270,3 +270,16 @@ body.ide-mode .view-mode-btn.ide-bots-btn {
   padding: 10px 14px 14px;
   border-top: 1px solid var(--border-default);
 }
+body:not(.ide-mode) .ide-pet,
+.ide-pet.is-off {
+  display: none;
+}
+.ide-pet {
+  contain: layout style;
+}
+.ide-pet.in-nav svg {
+  filter: drop-shadow(0 0 4px var(--accent-glow));
+}
+body.ide-bots-paused .ide-pet * {
+  animation-play-state: paused !important;
+}

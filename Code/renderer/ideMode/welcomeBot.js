@@ -14,6 +14,8 @@ const FALLBACK_BAR_H = 24;
 const OBSTACLE_GAP = 6;
 const MIN_SEGMENT = 10;
 const OBSTACLE_TTL_MS = 250;
+const LAYOUT_TTL_MS = 40;
+const HEARTBEAT_MS = 2000;
 const JUMP_MS = 760;
 const HOP_MS = 520;
 const WALK_SPEED = 46;
@@ -191,14 +193,31 @@ const SHAPE_SVG = {
   cyclops: BOT_CYCLOPS,
 };
 
+const reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+let reduced = !!(reduceQuery && reduceQuery.matches);
+if (reduceQuery && typeof reduceQuery.addEventListener === 'function') {
+  reduceQuery.addEventListener('change', (e) => {
+    reduced = !!e.matches;
+    markAll(true);
+    wake();
+  });
+}
+
 let home = null;
 let slot = null;
 let mounted = false;
+let wasIde = false;
 let px = 0;
 let py = 0;
 let lookRaf = 0;
-let obstacleCache = { at: 0, list: [] };
+let rafId = 0;
+let timerId = 0;
+let lastTs = 0;
+let pendingList = null;
+let pendingRaf = 0;
 let order = [];
+let layoutCache = { at: -1, nav: undefined, bottom: undefined };
+let obstacleCache = { at: 0, list: [] };
 const bots = new Map();
 
 function clamp(v) {
@@ -224,7 +243,7 @@ export function lookAt(dx, dy) {
 }
 
 function reduceMotion() {
-  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  return reduced;
 }
 
 function ideOn() {
@@ -239,6 +258,33 @@ function injectCss() {
   link.rel = 'stylesheet';
   link.href = './styles/ide-welcome-bot.css';
   document.head.appendChild(link);
+}
+
+function invalidateLayout() {
+  layoutCache = { at: -1, nav: undefined, bottom: undefined };
+  obstacleCache = { at: 0, list: [] };
+}
+
+function markAll(recheck) {
+  bots.forEach((b) => {
+    b.dirty = true;
+    if (recheck) b.recheck = true;
+  });
+}
+
+function stopLoop() {
+  cancelAnimationFrame(rafId);
+  rafId = 0;
+  clearTimeout(timerId);
+  timerId = 0;
+  lastTs = 0;
+}
+
+function wake() {
+  clearTimeout(timerId);
+  timerId = 0;
+  if (rafId || !bots.size || !ideOn() || document.hidden) return;
+  rafId = requestAnimationFrame(loop);
 }
 
 function cleanZone(zone) {
@@ -261,7 +307,12 @@ function place(b, x, y, s) {
   b.pos.x = x;
   b.pos.y = y;
   b.pos.s = s;
-  b.pet.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + s.toFixed(3) + ')';
+  b.cx = x + (BOT_W * s) / 2;
+  b.cy = y + (BOT_H * s) / 2;
+  const tf = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + s.toFixed(3) + ')';
+  if (tf === b.tf) return;
+  b.tf = tf;
+  b.pet.style.transform = tf;
 }
 
 function setAct(b, next) {
@@ -281,9 +332,12 @@ function applyLayer(b) {
 }
 
 function applyColor(b, color) {
-  if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) {
-    b.pet.style.setProperty('--accent', color);
-    b.pet.style.setProperty('--accent-glow', 'color-mix(in srgb, ' + color + ' 40%, transparent)');
+  const next = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color : null;
+  if (b.color === next) return;
+  b.color = next;
+  if (next) {
+    b.pet.style.setProperty('--accent', next);
+    b.pet.style.setProperty('--accent-glow', 'color-mix(in srgb, ' + next + ' 40%, transparent)');
   } else {
     b.pet.style.removeProperty('--accent');
     b.pet.style.removeProperty('--accent-glow');
@@ -297,20 +351,43 @@ function applyShape(b, shape) {
   b.flip.innerHTML = SHAPE_SVG[key];
   b.head = b.pet.querySelector('.pxb-head');
   b.eyes = b.pet.querySelector('.pxb-eyes');
+  b.headTf = '';
+  b.eyeTf = '';
+}
+
+function setHeadTf(b, v) {
+  if (b.headTf === v) return;
+  b.headTf = v;
+  b.head.setAttribute('transform', v);
+}
+
+function setEyesTf(b, v) {
+  if (b.eyeTf === v) return;
+  b.eyeTf = v;
+  b.eyes.setAttribute('transform', v);
+}
+
+function setLeanTf(b, v) {
+  if (b.leanTf === v) return;
+  b.leanTf = v;
+  b.lean.style.transform = v;
 }
 
 function setLook(b, look) {
-  b.head.setAttribute('transform', 'translate(' + look.headX + ' 0)');
-  b.eyes.setAttribute('transform', 'translate(' + look.eyeX + ' ' + look.eyeY + ')');
-  b.lean.style.transform = 'translate(' + look.leanX + 'px,' + look.leanY + 'px)';
+  setHeadTf(b, 'translate(' + look.headX + ' 0)');
+  setEyesTf(b, 'translate(' + look.eyeX + ' ' + look.eyeY + ')');
+  setLeanTf(b, 'translate(' + look.leanX + 'px,' + look.leanY + 'px)');
 }
 
 function setEyes(b, x) {
-  b.eyes.setAttribute('transform', 'translate(' + x + ' 0)');
+  setEyesTf(b, 'translate(' + x + ' 0)');
 }
 
 function setFace(b, dir, running) {
-  b.flip.style.transform = 'scaleX(' + dir + ')' + (running ? ' rotate(5deg)' : '');
+  const v = 'scaleX(' + dir + ')' + (running ? ' rotate(5deg)' : '');
+  if (b.faceTf === v) return;
+  b.faceTf = v;
+  b.flip.style.transform = v;
 }
 
 function resetPose(b) {
@@ -417,8 +494,16 @@ function bottomLayout() {
   return { r, m, segs: [{ lo: m.minX, hi: m.maxX }] };
 }
 
-function layout(surface) {
-  return surface === 'bottom' ? bottomLayout() : navLayout();
+function getLayout(surface) {
+  const now = performance.now();
+  if (now - layoutCache.at > LAYOUT_TTL_MS) {
+    layoutCache = { at: now, nav: undefined, bottom: undefined };
+  }
+  const key = surface === 'bottom' ? 'bottom' : 'nav';
+  if (layoutCache[key] === undefined) {
+    layoutCache[key] = key === 'bottom' ? bottomLayout() : navLayout();
+  }
+  return layoutCache[key];
 }
 
 function segIndexAt(x, segs) {
@@ -456,7 +541,7 @@ function navXFor(segs, pref) {
 }
 
 function surfaceTarget(b, surface, fromX) {
-  const L = layout(surface);
+  const L = getLayout(surface);
   if (!L) return null;
   let x;
   if (fromX === null || fromX === undefined) {
@@ -466,16 +551,6 @@ function surfaceTarget(b, surface, fromX) {
     x = L.segs.length ? nearestFree(fromX, L.segs) : L.m.minX;
   }
   return { x, y: L.m.y, s: L.m.s };
-}
-
-function frameHome(b) {
-  const p = homePose(b);
-  if (!p) {
-    b.pet.classList.add('is-off');
-    return;
-  }
-  b.pet.classList.remove('is-off');
-  place(b, p.x, p.y, p.s);
 }
 
 function startMove(b, kind) {
@@ -593,14 +668,41 @@ function finishLeap(b, now, segs) {
   b.landTimer = setTimeout(() => b.pet.classList.remove('land'), 260);
 }
 
-function frameRoam(b, now, dt) {
-  const L = layout(b.surface);
-  if (!L || !L.segs.length) {
+function settle(b, r) {
+  if (r.act === 'idle') {
+    b.nextAt = r.until;
+    return false;
+  }
+  return true;
+}
+
+function stepHome(b) {
+  if (!b.dirty) return;
+  b.dirty = false;
+  const p = homePose(b);
+  if (!p) {
     b.pet.classList.add('is-off');
     return;
   }
   b.pet.classList.remove('is-off');
+  place(b, p.x, p.y, p.s);
+}
+
+function stepRoam(b, now, dt) {
   const r = b.roam;
+  if (r.act === 'idle' && !b.dirty && !b.recheck && now < r.until) {
+    b.nextAt = r.until;
+    return false;
+  }
+  b.dirty = false;
+  b.recheck = false;
+  const L = getLayout(b.surface);
+  if (!L || !L.segs.length) {
+    b.pet.classList.add('is-off');
+    b.nextAt = Infinity;
+    return false;
+  }
+  b.pet.classList.remove('is-off');
   const barRect = L.r;
   const m = L.m;
   const segs = L.segs;
@@ -612,7 +714,9 @@ function frameRoam(b, now, dt) {
     r.x = nearestFree(r.x, segs);
     setAct(b, 'idle');
     place(b, r.x, m.y, m.s);
-    return;
+    r.until = now + 5000;
+    b.nextAt = r.until;
+    return false;
   }
 
   if (r.act === 'leap') {
@@ -624,7 +728,7 @@ function frameRoam(b, now, dt) {
       r.hop = Math.sin(Math.PI * k) * r.lift;
     }
     place(b, r.x, m.y - r.hop, m.s);
-    return;
+    return settle(b, r);
   }
 
   let idx = segIndexAt(r.x, segs);
@@ -637,14 +741,14 @@ function frameRoam(b, now, dt) {
       r.hop = 0;
       startLeap(b, now, nx, barRect);
       place(b, r.x, m.y, m.s);
-      return;
+      return true;
     }
   }
   const seg = segs[idx];
 
   if (r.act === 'idle') {
     if (now >= r.until) pickNext(b, now, barRect, segs, idx);
-    if (b.mode === 'jump') return;
+    if (b.mode === 'jump') return true;
   } else if (r.act === 'hop') {
     const k = (now - r.hopStart) / HOP_MS;
     if (k >= 1) {
@@ -668,28 +772,66 @@ function frameRoam(b, now, dt) {
     r.x = between(r.x, seg.lo, seg.hi);
   }
   place(b, r.x, m.y - r.hop, m.s);
+  return settle(b, r);
 }
 
-function frame(b, now) {
-  b.raf = 0;
-  if (b.leaving || !ideOn()) return;
-  const dt = b.last ? Math.min(0.05, (now - b.last) / 1000) : 0.016;
-  b.last = now;
-  if (b.mode === 'home') frameHome(b);
-  else if (b.mode === 'roam') frameRoam(b, now, dt);
-  else return;
-  if (b.mode === 'jump') return;
-  b.raf = requestAnimationFrame(b.tick);
+function stepJump(b, now) {
+  const j = b.jump;
+  const dest = b.dest;
+  if (!j) {
+    land(b, dest);
+    return true;
+  }
+  const to = dest === 'home' ? homePose(b) : surfaceTarget(b, dest, j.keepX);
+  if (!to) {
+    land(b, dest);
+    return true;
+  }
+  const k = Math.max(0, Math.min(1, (now - j.t0) / j.dur));
+  const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  const arc = Math.sin(Math.PI * k) * Math.max(36, Math.abs(to.y - j.fromY) * 0.25);
+  place(b, j.fromX + (to.x - j.fromX) * e, j.fromY + (to.y - j.fromY) * e - arc, j.fromS + (to.s - j.fromS) * e);
+  if (k >= 1) land(b, dest);
+  return true;
 }
 
-function ensureLoop(b) {
-  if (b.raf || b.mode === 'jump' || b.leaving) return;
-  b.raf = requestAnimationFrame(b.tick);
+function loop(now) {
+  rafId = 0;
+  if (!ideOn() || document.hidden) {
+    lastTs = 0;
+    return;
+  }
+  const dt = lastTs ? Math.min(0.05, (now - lastTs) / 1000) : 0.016;
+  lastTs = now;
+  let busy = false;
+  let wakeAt = Infinity;
+  bots.forEach((b) => {
+    if (b.leaving) return;
+    let need = false;
+    if (b.mode === 'jump') {
+      need = stepJump(b, now);
+    } else if (b.mode === 'roam') {
+      need = stepRoam(b, now, dt);
+      if (!need && b.nextAt < wakeAt) wakeAt = b.nextAt;
+    } else {
+      stepHome(b);
+    }
+    if (need) busy = true;
+  });
+  if (busy) {
+    rafId = requestAnimationFrame(loop);
+    return;
+  }
+  lastTs = 0;
+  if (wakeAt < Infinity) {
+    timerId = setTimeout(wake, Math.max(16, wakeAt - performance.now()));
+  }
 }
 
 function land(b, dest) {
   const toSurface = dest !== 'home';
   b.mode = toSurface ? 'roam' : 'home';
+  b.jump = null;
   if (toSurface) b.surface = dest;
   setAct(b, 'idle');
   applyLayer(b);
@@ -703,50 +845,32 @@ function land(b, dest) {
     b.roam.until = performance.now() + 700 + rand(0, 900);
     b.roam.hop = 0;
   }
-  b.last = 0;
-  ensureLoop(b);
+  b.dirty = true;
+  b.recheck = false;
+  wake();
 }
 
 function startJump(b) {
-  cancelAnimationFrame(b.raf);
-  b.raf = 0;
   const wasRoam = b.mode === 'roam';
   b.mode = 'jump';
   b.pet.classList.remove('is-off');
   applyLayer(b);
   setAct(b, 'air');
   resetPose(b);
-  const from = { x: b.pos.x, y: b.pos.y, s: b.pos.s };
-  const keepX = wasRoam ? from.x : null;
-  const t0 = performance.now();
-  const dur = reduceMotion() || !ideOn() ? 1 : JUMP_MS;
-  const step = (now) => {
-    b.raf = 0;
-    if (b.leaving) return;
-    const dest = b.dest;
-    const to = dest === 'home' ? homePose(b) : surfaceTarget(b, dest, keepX);
-    if (!to) {
-      land(b, dest);
-      return;
-    }
-    const k = Math.max(0, Math.min(1, (now - t0) / dur));
-    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-    const arc = Math.sin(Math.PI * k) * Math.max(36, Math.abs(to.y - from.y) * 0.25);
-    place(b, from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e - arc, from.s + (to.s - from.s) * e);
-    if (k < 1) {
-      b.raf = requestAnimationFrame(step);
-      return;
-    }
-    land(b, dest);
+  b.jump = {
+    fromX: b.pos.x,
+    fromY: b.pos.y,
+    fromS: b.pos.s,
+    keepX: wasRoam ? b.pos.x : null,
+    t0: performance.now(),
+    dur: reduceMotion() || !ideOn() ? 1 : JUMP_MS,
   };
-  b.raf = requestAnimationFrame(step);
+  wake();
 }
 
 function removeBot(b) {
   if (b.leaving) return;
   b.leaving = true;
-  cancelAnimationFrame(b.raf);
-  b.raf = 0;
   clearTimeout(b.happyTimer);
   clearTimeout(b.landTimer);
   b.mode = 'leave';
@@ -793,18 +917,28 @@ function createBot(cfg, spawn) {
     eyes: pet.querySelector('.pxb-eyes'),
     nameEl: pet.querySelector('.ide-pet-name'),
     shape: 'classic',
+    color: undefined,
     zone,
     surface,
     mode: 'home',
     dest: home.hidden ? surface : 'home',
     act: 'idle',
-    raf: 0,
-    last: 0,
-    happyTimer: 0,
     landTimer: 0,
+    happyTimer: 0,
     leaving: false,
+    dirty: true,
+    recheck: false,
+    nextAt: 0,
+    jump: null,
     pref: Math.random(),
     pos: { x: -400, y: -400, s: 1 },
+    cx: -400,
+    cy: -400,
+    tf: '',
+    headTf: '',
+    eyeTf: '',
+    leanTf: '',
+    faceTf: '',
     roam: {
       x: 0,
       dir: 1,
@@ -819,9 +953,7 @@ function createBot(cfg, spawn) {
       lift: 0,
       hop: 0,
     },
-    tick: null,
   };
-  b.tick = (now) => frame(b, now);
   b.nameEl.textContent = b.name;
 
   if (spawn) {
@@ -834,7 +966,7 @@ function createBot(cfg, spawn) {
 
   b.mode = b.dest === 'home' ? 'home' : 'roam';
   if (b.mode === 'roam') {
-    const L = layout(b.surface);
+    const L = getLayout(b.surface);
     if (L && L.segs.length) {
       b.roam.x = navXFor(L.segs, b.pref);
       place(b, b.roam.x, L.m.y, L.m.s);
@@ -842,7 +974,6 @@ function createBot(cfg, spawn) {
     b.roam.until = performance.now() + 800 + rand(0, 1500);
   }
   applyLayer(b);
-  ensureLoop(b);
   return b;
 }
 
@@ -861,18 +992,27 @@ function reconcileZone(b) {
 function sync(list, spawnNew) {
   const enabled = botStore.isEnabled();
   const active = enabled ? list.filter((x) => x.active) : [];
-  order = active.map((x) => x.id);
+  const nextOrder = active.map((x) => x.id);
+  const orderChanged = nextOrder.join(',') !== order.join(',');
+  order = nextOrder;
   if (home) home.classList.toggle('no-bots', !active.length);
   for (const [id, b] of Array.from(bots)) {
     if (order.indexOf(id) !== -1) continue;
     bots.delete(id);
     removeBot(b);
   }
+  if (orderChanged) {
+    bots.forEach((b) => {
+      if (b.mode === 'home') b.dirty = true;
+    });
+  }
   for (const cfg of active) {
     const existing = bots.get(cfg.id);
     if (existing) {
-      existing.name = cfg.name;
-      existing.nameEl.textContent = cfg.name;
+      if (existing.name !== cfg.name) {
+        existing.name = cfg.name;
+        existing.nameEl.textContent = cfg.name;
+      }
       applyColor(existing, cfg.color);
       applyShape(existing, cfg.shape);
       const zone = cleanZone(cfg.zone);
@@ -887,10 +1027,18 @@ function sync(list, spawnNew) {
     applyShape(created, cfg.shape);
     bots.set(cfg.id, created);
   }
+  wake();
 }
 
 function onBotsChanged(list) {
-  sync(list, true);
+  pendingList = list;
+  if (pendingRaf) return;
+  pendingRaf = requestAnimationFrame(() => {
+    pendingRaf = 0;
+    const next = pendingList;
+    pendingList = null;
+    if (next) sync(next, true);
+  });
 }
 
 function retarget() {
@@ -902,19 +1050,26 @@ function retarget() {
   });
 }
 
+function hasHomeBots() {
+  for (const b of bots.values()) {
+    if (b.mode === 'home') return true;
+  }
+  return false;
+}
+
 function updateLook() {
   lookRaf = 0;
   bots.forEach((b) => {
     if (b.mode !== 'home' || b.pet.classList.contains('is-off')) return;
-    const r = b.pet.getBoundingClientRect();
-    setLook(b, lookAt(px - (r.left + r.width / 2), py - (r.top + r.height / 2)));
+    setLook(b, lookAt(px - b.cx, py - b.cy));
   });
 }
 
 function onPointer(e) {
   px = e.clientX;
   py = e.clientY;
-  if (!lookRaf) lookRaf = requestAnimationFrame(updateLook);
+  if (lookRaf || document.hidden || !hasHomeBots()) return;
+  lookRaf = requestAnimationFrame(updateLook);
 }
 
 function cheer(b) {
@@ -928,19 +1083,47 @@ function cheer(b) {
     setAct(b, 'idle');
     setFace(b, r.dir, false);
     setEyes(b, 0);
+    wake();
   }
 }
 
 function onClick(e) {
-  if (!ideOn()) return;
+  if (!bots.size || !ideOn()) return;
   for (const b of bots.values()) {
-    if (b.mode === 'jump' || b.pet.classList.contains('is-off')) continue;
-    const r = b.pet.getBoundingClientRect();
-    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (b.mode === 'jump' || b.leaving || b.pet.classList.contains('is-off')) continue;
+    const w = BOT_W * b.pos.s;
+    const h = BOT_H * b.pos.s;
+    const inside =
+      e.clientX >= b.pos.x && e.clientX <= b.pos.x + w && e.clientY >= b.pos.y && e.clientY <= b.pos.y + h;
     if (!inside) continue;
     cheer(b);
     break;
   }
+}
+
+function onResize() {
+  invalidateLayout();
+  markAll(true);
+  wake();
+}
+
+function onVisibility() {
+  document.body.classList.toggle('ide-bots-paused', document.hidden);
+  if (document.hidden) {
+    stopLoop();
+    return;
+  }
+  invalidateLayout();
+  markAll(true);
+  wake();
+}
+
+function onHeartbeat() {
+  if (document.hidden || !ideOn() || !bots.size) return;
+  bots.forEach((b) => {
+    if (b.mode === 'roam') b.recheck = true;
+  });
+  wake();
 }
 
 function makeGear() {
@@ -978,6 +1161,7 @@ export function mount(root) {
   injectCss();
   home = homeEl;
   home.classList.add('ide-pxw');
+  wasIde = ideOn();
 
   slot = document.createElement('div');
   slot.className = 'ide-pxslot';
@@ -991,12 +1175,26 @@ export function mount(root) {
   homeObserver.observe(home, { attributes: true, attributeFilter: ['hidden'] });
 
   const bodyObserver = new MutationObserver(() => {
-    bots.forEach((b) => {
-      b.last = 0;
-      ensureLoop(b);
-    });
+    const now = ideOn();
+    if (now === wasIde) return;
+    wasIde = now;
+    if (now) {
+      invalidateLayout();
+      markAll(true);
+      wake();
+    } else {
+      stopLoop();
+    }
   });
   bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+  const welcomeEl = root.querySelector('.ide-welcome');
+  if (welcomeEl && typeof ResizeObserver === 'function') {
+    new ResizeObserver(onResize).observe(welcomeEl);
+  }
+  window.addEventListener('resize', onResize, { passive: true });
+  document.addEventListener('visibilitychange', onVisibility);
+  setInterval(onHeartbeat, HEARTBEAT_MS);
 
   window.addEventListener('pointermove', onPointer, { capture: true, passive: true });
   document.documentElement.addEventListener('pointerleave', () => {
