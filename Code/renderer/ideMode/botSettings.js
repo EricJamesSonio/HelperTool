@@ -49,6 +49,15 @@ function themeColor() {
   return FALLBACK_COLOR;
 }
 
+async function askConfirm(html) {
+  if (overlay) overlay.classList.add('behind');
+  try {
+    return await confirmDialog(html);
+  } finally {
+    if (overlay) overlay.classList.remove('behind');
+  }
+}
+
 export function loadBots() {
   let raw = null;
   try {
@@ -180,6 +189,14 @@ export function openModal(onChange) {
       color.className = 'ide-bs-color';
       color.title = 'Bot color';
       color.value = bot.color || themeColor();
+
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'ide-bs-btn ide-bs-reset';
+      reset.textContent = 'Default';
+      reset.title = 'Use the theme color';
+      reset.disabled = !bot.color;
+
       color.addEventListener('input', () => {
         const list = loadBots();
         const item = list.find((x) => x.id === bot.id);
@@ -190,12 +207,6 @@ export function openModal(onChange) {
         notify(list);
       });
 
-      const reset = document.createElement('button');
-      reset.type = 'button';
-      reset.className = 'ide-bs-btn ide-bs-reset';
-      reset.textContent = 'Default';
-      reset.title = 'Use the theme color';
-      reset.disabled = !bot.color;
       reset.addEventListener('click', () => {
         const list = loadBots();
         const item = list.find((x) => x.id === bot.id);
@@ -223,10 +234,11 @@ export function openModal(onChange) {
       del.className = 'ide-bs-btn ide-bs-remove';
       del.textContent = 'Remove';
       del.addEventListener('click', async () => {
+        if (confirming) return;
         confirming = true;
         let ok = false;
         try {
-          ok = await confirmDialog('Delete the bot <b>' + escHtml(bot.name) + '</b>? This cannot be undone.');
+          ok = await askConfirm('Delete the bot <b>' + escHtml(bot.name) + '</b>? This cannot be undone.');
         } finally {
           confirming = false;
         }

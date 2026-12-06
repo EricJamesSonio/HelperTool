@@ -212,6 +212,9 @@ body.ide-mode .view-mode-btn.ide-bots-btn {
   font-size: 12px;
   color: var(--text-muted);
 }
+.ide-bs-overlay.behind {
+  visibility: hidden;
+}
 
 .ide-bs-add {
   display: flex;
