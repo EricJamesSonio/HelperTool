@@ -28,6 +28,7 @@ export function openShortcutSetup(type, repoPath, currentConfig) {
         <p class="shortcut-setup-hint">Left-click the ${label.toLowerCase()} button to run this command in the Terminal panel.</p>
       </div>
       <div class="shortcut-setup-footer">
+        <button class="shortcut-setup-btn shortcut-setup-btn-add" title="Create another shortcut button for this repo">+ Add another shortcut</button>
         <button class="shortcut-setup-btn shortcut-setup-btn-cancel">Cancel</button>
         <button class="shortcut-setup-btn shortcut-setup-btn-save">Save</button>
       </div>
@@ -44,6 +45,11 @@ export function openShortcutSetup(type, repoPath, currentConfig) {
   overlay.querySelector('.shortcut-setup-close').addEventListener('click', close);
   overlay.querySelector('.shortcut-setup-btn-cancel').addEventListener('click', close);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+  overlay.querySelector('.shortcut-setup-btn-add').addEventListener('click', () => {
+    close();
+    document.dispatchEvent(new CustomEvent('shortcut:add-extra'));
+  });
 
   overlay.querySelector('.shortcut-setup-btn-save').addEventListener('click', async () => {
     const cwd = cwdInput.value.trim();

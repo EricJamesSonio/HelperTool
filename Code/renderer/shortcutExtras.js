@@ -8,9 +8,9 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 
 let items = [];
 let host = null;
-let addBtn = null;
 let editorEl = null;
 let exitBound = false;
+let addBound = false;
 
 const runtime = new Map();
 const busy = new Set();
@@ -53,19 +53,7 @@ function ensureHost() {
   host.id = 'shortcutExtras';
   host.className = 'shortcut-extras';
 
-  addBtn = document.createElement('button');
-  addBtn.id = 'addShortcutBtn';
-  addBtn.type = 'button';
-  addBtn.className = 'tool-btn shortcut-add-btn';
-  addBtn.textContent = '+';
-  addBtn.title = 'Add a shortcut button for this repo';
-  addBtn.addEventListener('click', () => {
-    if (!state.selectedRepoPath) return;
-    openEditor(null);
-  });
-
   clientBtn.after(host);
-  host.after(addBtn);
   return true;
 }
 
@@ -136,8 +124,6 @@ function render() {
   if (!ensureHost()) return;
   const clientBtn = document.getElementById('clientBtn');
   const hidden = !!clientBtn && clientBtn.style.display === 'none';
-  addBtn.style.display = hidden ? 'none' : '';
-  addBtn.disabled = !state.selectedRepoPath;
   host.innerHTML = '';
   if (hidden) return;
   items.forEach((item) => host.appendChild(buildButton(item)));
@@ -192,6 +178,15 @@ function bindTerminalExit() {
         break;
       }
     }
+  });
+}
+
+function bindAddRequest() {
+  if (addBound) return;
+  addBound = true;
+  document.addEventListener('shortcut:add-extra', () => {
+    if (!state.selectedRepoPath) return;
+    openEditor(null);
   });
 }
 
@@ -340,6 +335,7 @@ export async function reloadExtraShortcuts() {
 function init() {
   ensureHost();
   bindTerminalExit();
+  bindAddRequest();
   render();
 }
 
