@@ -1,6 +1,7 @@
 import { confirmDialog } from '../utils/confirmDialog.js';
 
 const LS_KEY = 'helpertool-ide-bots';
+const LS_ENABLED = 'helpertool-ide-bots-enabled';
 const CSS_ID = 'ideBotSettingsCss';
 const MAX_BOTS = 12;
 const MAX_NAME = 24;
@@ -58,6 +59,20 @@ async function askConfirm(html) {
   }
 }
 
+export function isEnabled() {
+  try {
+    return localStorage.getItem(LS_ENABLED) !== '0';
+  } catch (_) {
+    return true;
+  }
+}
+
+export function setEnabled(on) {
+  try {
+    localStorage.setItem(LS_ENABLED, on ? '1' : '0');
+  } catch (_) {}
+}
+
 export function loadBots() {
   let raw = null;
   try {
@@ -108,6 +123,10 @@ export function openModal(onChange) {
         '<span class="ide-bs-title">Welcome bots</span>' +
         '<button type="button" class="ide-bs-x" title="Close">&times;</button>' +
       '</div>' +
+      '<div class="ide-bs-master">' +
+        '<span class="ide-bs-master-label"></span>' +
+        '<button type="button" class="ide-bs-btn ide-bs-master-btn"></button>' +
+      '</div>' +
       '<div class="ide-bs-hint">Deactivate hides a bot and keeps it in the list. Remove deletes it.</div>' +
       '<div class="ide-bs-list"></div>' +
       '<div class="ide-bs-add">' +
@@ -121,6 +140,8 @@ export function openModal(onChange) {
   const addIn = overlay.querySelector('.ide-bs-new');
   const addBtn = overlay.querySelector('.ide-bs-addbtn');
   const xBtn = overlay.querySelector('.ide-bs-x');
+  const masterLabel = overlay.querySelector('.ide-bs-master-label');
+  const masterBtn = overlay.querySelector('.ide-bs-master-btn');
   let confirming = false;
 
   const notify = (list) => {
@@ -140,6 +161,21 @@ export function openModal(onChange) {
     e.stopPropagation();
     close();
   }
+
+  const paintMaster = () => {
+    const on = isEnabled();
+    masterLabel.textContent = on ? 'Bots are enabled' : 'All bots are disabled';
+    masterBtn.textContent = on ? 'Disable all bots' : 'Enable all bots';
+    masterBtn.classList.toggle('ide-bs-deactivate', on);
+    masterBtn.classList.toggle('ide-bs-activate', !on);
+    listEl.classList.toggle('all-off', !on);
+  };
+
+  masterBtn.addEventListener('click', () => {
+    setEnabled(!isEnabled());
+    paintMaster();
+    if (typeof onChange === 'function') onChange(loadBots());
+  });
 
   const paintDot = (dot, bot) => {
     dot.style.background = bot.active && bot.color ? bot.color : '';
@@ -252,6 +288,7 @@ export function openModal(onChange) {
       listEl.appendChild(row);
     }
     addBtn.disabled = bots.length >= MAX_BOTS;
+    paintMaster();
   };
 
   const addBot = () => {

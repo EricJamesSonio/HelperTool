@@ -628,8 +628,10 @@ function createBot(cfg, spawn) {
 }
 
 function sync(list, spawnNew) {
-  const active = list.filter((x) => x.active);
+  const enabled = botStore.isEnabled();
+  const active = enabled ? list.filter((x) => x.active) : [];
   order = active.map((x) => x.id);
+  if (home) home.classList.toggle('no-bots', !active.length);
   for (const [id, b] of Array.from(bots)) {
     if (order.indexOf(id) !== -1) continue;
     bots.delete(id);
