@@ -2,50 +2,96 @@
   display: none;
 }
 
-.ide-pxw .ide-pxbot {
+.ide-pxw .ide-pxslot {
   display: block;
   flex: 0 0 auto;
+  width: 120px;
+  height: 108px;
   margin: 0 0 16px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
+}
+
+.ide-pet {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 5000;
+  width: 120px;
+  height: 108px;
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+body:not(.ide-mode) .ide-pet,
+.ide-pet.is-off {
+  visibility: hidden;
+}
+.ide-pet-lean,
+.ide-pet-flip {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ide-pet-lean {
   transition: transform 0.18s ease-out;
 }
-.ide-pxbot:focus-visible {
-  outline: 2px dashed var(--accent);
-  outline-offset: 6px;
+.ide-pet-flip {
+  transform-origin: 50% 100%;
+  transition: transform 0.16s ease-out;
 }
-.ide-pxbot svg {
+.ide-pet svg {
   display: block;
   overflow: visible;
+  transform-origin: 50% 100%;
   filter: drop-shadow(0 0 14px var(--accent-glow));
 }
 
-.ide-pxbot .pxb-main { fill: var(--accent); }
-.ide-pxbot .pxb-dark { fill: color-mix(in srgb, var(--accent) 55%, #000); }
-.ide-pxbot .pxb-light { fill: color-mix(in srgb, var(--accent) 45%, #fff); }
-.ide-pxbot .pxb-visor { fill: #0b0f1a; }
-.ide-pxbot .pxb-eye { fill: #fff; }
-.ide-pxbot .pxb-shadow { fill: var(--accent); opacity: 0.25; }
+.ide-pet .pxb-main { fill: var(--accent); }
+.ide-pet .pxb-dark { fill: color-mix(in srgb, var(--accent) 55%, #000); }
+.ide-pet .pxb-light { fill: color-mix(in srgb, var(--accent) 45%, #fff); }
+.ide-pet .pxb-visor { fill: #0b0f1a; }
+.ide-pet .pxb-eye { fill: #fff; }
+.ide-pet .pxb-shadow { fill: var(--accent); opacity: 0.25; }
 
-.ide-pxbot .pxb-bob { animation: pxbBob 1.8s steps(2) infinite; }
-.ide-pxbot .pxb-tip { animation: pxbTip 1.2s steps(1) infinite; }
-.ide-pxbot .pxb-eye {
+.ide-pet .pxb-bob { animation: pxbBob 1.8s steps(2) infinite; }
+.ide-pet .pxb-tip { animation: pxbTip 1.2s steps(1) infinite; }
+.ide-pet .pxb-eye {
   transform-box: fill-box;
   transform-origin: center;
   animation: pxbBlink 4s steps(1) infinite;
 }
-.ide-pxbot.happy .pxb-bob { animation: pxbHop 0.45s steps(3) 2; }
-.ide-pxbot.happy .pxb-eye {
+
+.ide-pet.is-walk .pxb-bob { animation: pxbBobWalk 0.36s steps(2) infinite; }
+.ide-pet.is-run .pxb-bob { animation: pxbBobWalk 0.18s steps(2) infinite; }
+.ide-pet.is-walk .pxb-leg-l { animation: pxbStepA 0.36s steps(1) infinite; }
+.ide-pet.is-walk .pxb-leg-r { animation: pxbStepB 0.36s steps(1) infinite; }
+.ide-pet.is-run .pxb-leg-l { animation: pxbStepA 0.18s steps(1) infinite; }
+.ide-pet.is-run .pxb-leg-r { animation: pxbStepB 0.18s steps(1) infinite; }
+
+.ide-pet.is-air .pxb-bob,
+.ide-pet.is-air .pxb-tip {
+  animation: none;
+}
+.ide-pet.is-air svg {
+  transform: scale(0.94, 1.1);
+}
+.ide-pet.land svg {
+  animation: pxbLand 0.24s ease-out;
+}
+
+.ide-pet.happy .pxb-bob { animation: pxbHop 0.45s steps(3) 2; }
+.ide-pet.happy .pxb-eye {
   animation: none;
   transform: scaleY(0.34);
 }
 
 @keyframes pxbBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
+@keyframes pxbBobWalk { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
 @keyframes pxbHop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.4px); } }
 @keyframes pxbTip { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 @keyframes pxbBlink { 0%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.15); } 97% { transform: scaleY(1); } }
+@keyframes pxbStepA { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+@keyframes pxbStepB { 0%, 100% { transform: translateY(-1px); } 50% { transform: translateY(0); } }
+@keyframes pxbLand { 0% { transform: scale(1.14, 0.84); } 100% { transform: scale(1, 1); } }
 
 .ide-welcome-home.ide-pxw .ide-welcome-title {
   font: 800 26px/1.2 var(--font-mono);
@@ -69,14 +115,18 @@
 }
 
 @media (max-height: 760px) {
-  .ide-pxw .ide-pxbot { margin-bottom: 8px; }
-  .ide-pxw .ide-pxbot svg { width: 80px; height: 72px; }
+  .ide-pxw .ide-pxslot {
+    width: 80px;
+    height: 72px;
+    margin-bottom: 8px;
+  }
   .ide-welcome-home.ide-pxw .ide-welcome-grid { margin-top: 14px; gap: 6px 10px; }
   .ide-welcome-home.ide-pxw .ide-wk { padding: 6px 12px; }
   .ide-welcome-home.ide-pxw .ide-welcome-foot { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ide-pxw .ide-pxbot { transition: none; }
-  .ide-pxbot * { animation: none !important; }
+  .ide-pet-lean,
+  .ide-pet-flip { transition: none; }
+  .ide-pet * { animation: none !important; }
 }

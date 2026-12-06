@@ -416,3 +416,14 @@ body.ide-mode .ide-hd-panel { display: flex; }
   text-transform: uppercase;
   color: var(--chip, var(--text-muted));
 }
+.ide-hd-row.off {
+  opacity: 0.55;
+}
+.ide-hd-run:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ide-hd-run:disabled:hover {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
