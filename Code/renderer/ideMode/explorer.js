@@ -229,7 +229,13 @@ async function openChangesFilter(kind) {
         if (handlers.onOpenFile) handlers.onOpenFile(p);
       },
       onRevealDir: revealDir,
-      refresh: pollOnce,
+      refresh: export function refresh() {
+        cache = new Map();
+        pending = new Map();
+        renderTree();
+        setTimeout(pollOnce, 600);
+        notifyFs();
+      },
     });
   } catch (err) {
     console.error('[IDE] changes modal failed to open:', err);
@@ -268,6 +274,10 @@ function onChangesClick(e) {
 function dirSig(entries) {
   return entries.map((x) => (x.type === 'folder' ? 'd' : 'f') + x.name).join('|');
 }
+function notifyFs() {
+  document.dispatchEvent(new CustomEvent('ide:fs-changed'));
+}
+
 
 async function pollOnce() {
   if (polling || !treeEl) return;
@@ -319,7 +329,10 @@ async function pollOnce() {
         document.dispatchEvent(new CustomEvent('ide:git-changed'));
       }
     }
-    if (dirsChanged) renderTree();
+    if (dirsChanged) {
+      renderTree();
+      notifyFs();
+    }
   } finally {
     polling = false;
   }
@@ -662,6 +675,7 @@ async function onTreeContext(e) {
     cache.delete(dirName(path));
     if (isFolder) cache.delete(path);
     renderTree();
+    notifyFs();
   }, isFolder);
 }
 
@@ -781,6 +795,7 @@ async function runAction(act, forcedTarget) {
     saveExpanded();
     cache.delete(target);
     renderTree();
+    notifyFs();
     if (!isFile) return;
     loadDir(target).then((dir) => {
       const fresh = dir.entries.filter((x) => x.type === 'file' && !known.has(x.name));
@@ -915,6 +930,7 @@ async function pasteClip() {
   revealKey = pathKey(res.to);
   selected = { path: res.to, type: src.type };
   renderTree();
+  notifyFs();
   toast((src.mode === 'cut' ? 'Moved ' : 'Pasted ') + baseName(res.to));
   setTimeout(pollOnce, 500);
 }

@@ -6,6 +6,8 @@ import * as ideExt from './extensions/index.js';
 import * as ideHistory from './history.js';
 import { DEFAULT_PREFERENCES } from '../defaultPreferences.js';
 import * as welcomeBot from './welcomeBot.js';
+import { syncTreeFromDisk } from '../app_manager/repoManager.js';
+
 
 
 
@@ -221,7 +223,7 @@ async function setActive(on) {
     try {
       const m = await ensureBuilt();
       if (my === seq && active) {
-        m.explorer.renderTree();
+        m.explorer.refresh();
         termAutoOpened = false;
         dockTerminal(true).catch((err) => console.error('[IDE] terminal dock failed:', err));
       }
@@ -238,6 +240,7 @@ async function setActive(on) {
     undockTerminal();
     if (mods) mods.search.close(true);
     if (state.cachedTree) displayTree(false);
+    syncTreeFromDisk().catch(() => {});
   }
 }
 
