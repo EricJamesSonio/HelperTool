@@ -92,6 +92,21 @@ function humanName(file) {
 function squash(s) {
   return String(s).replace(/\s+/g, '');
 }
+const PAST_VERBS = {
+  add: 'added',
+  adds: 'added',
+  update: 'updated',
+  remove: 'removed',
+  bump: 'bumped',
+  reformat: 'reformatted',
+  tweak: 'tweaked',
+  defines: 'defined',
+};
+
+function toPast(text) {
+  return String(text).replace(/^(adds|add|update|remove|bump|reformat|tweak|defines)\b/, (w) => PAST_VERBS[w]);
+}
+
 
 async function mapLimit(items, limit, fn) {
   const results = new Array(items.length);
@@ -601,7 +616,7 @@ function aggregateTags(infos) {
 function buildSubject(infos, extraCount, fallbackRest) {
   const allNew = infos.every((i) => i.isNew);
   const allDeleted = infos.every((i) => i.isDeleted);
-  const verb = allDeleted ? 'Remove' : allNew ? 'Add' : 'Update';
+  const verb = allDeleted ? 'Removed' : allNew ? 'Added' : 'Updated';
   const names = [...new Set(infos.map((i) => i.name))];
 
   let target = '';
@@ -621,7 +636,7 @@ function buildSubject(infos, extraCount, fallbackRest) {
 function buildBody(infos, extraCount) {
   const lines = infos.slice(0, BODY_FILE_MAX).map((i) => {
     const label = shortPath(i.file) + (i.isNew ? ' (new)' : i.isDeleted ? ' (removed)' : '');
-    let text = i.phrases.join('; ');
+    let text = i.phrases.map(toPast).join('; ');
     if (text.length > PHRASE_MAX) text = text.slice(0, PHRASE_MAX - 1).trimEnd() + '\u2026';
     return '- ' + label + ': ' + text;
   });

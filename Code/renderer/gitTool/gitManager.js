@@ -462,14 +462,14 @@ unstageFile(filePath) {
    */
   generateGroupMessage(group) {
     const files = group.files;
-    if (!files || files.length === 0) return 'Update files';
+    if (!files || files.length === 0) return 'Updated files';
 
     const filePaths = files.map(f => f.file);
     const statuses = new Set(files.map(f => f.status));
 
-    let verb = 'Update';
-    if (statuses.has('A') || statuses.has('?')) verb = 'Add';
-    if (statuses.size === 1 && statuses.has('D')) verb = 'Remove';
+    let verb = 'Updated';
+    if (statuses.has('A') || statuses.has('?')) verb = 'Added';
+    if (statuses.size === 1 && statuses.has('D')) verb = 'Removed';
 
     // Single file → use file name without extension
     if (filePaths.length === 1) {
