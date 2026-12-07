@@ -229,13 +229,7 @@ async function openChangesFilter(kind) {
         if (handlers.onOpenFile) handlers.onOpenFile(p);
       },
       onRevealDir: revealDir,
-      refresh: export function refresh() {
-        cache = new Map();
-        pending = new Map();
-        renderTree();
-        setTimeout(pollOnce, 600);
-        notifyFs();
-      },
+      refresh: pollOnce,
     });
   } catch (err) {
     console.error('[IDE] changes modal failed to open:', err);
@@ -771,6 +765,7 @@ async function runAction(act, forcedTarget) {
   }
   if (act === 'refresh') {
     refresh();
+    notifyFs();
     return;
   }
   if (!state.selectedRepoPath) return;
