@@ -235,6 +235,64 @@ function revalidate(repoPath) {
         repaintTree();
     }, 250);
 }
+let _syncRun = null;
+let _syncAgain = false;
+let _lastSync = 0;
+let _fsTimer = 0;
+
+export function syncTreeFromDisk() {
+    if (!state.selectedRepoPath) return Promise.resolve(false);
+    if (_syncRun) {
+        _syncAgain = true;
+        return _syncRun;
+    }
+    _syncRun = (async () => {
+        let changed = false;
+        do {
+            _syncAgain = false;
+            const repoPath = state.selectedRepoPath;
+            if (!repoPath) break;
+            const key = keyOf(repoPath);
+            let fresh = null;
+            try {
+                await window.electronAPI.clearFolderTreeCache(repoPath);
+                fresh = await window.electronAPI.getFolderTree(repoPath);
+            } catch (_) {
+                fresh = null;
+            }
+            _lastSync = Date.now();
+            if (!fresh || keyOf(state.selectedRepoPath) !== key) continue;
+            if (!fresh.length && state.cachedTree && state.cachedTree.length) continue;
+            const entry = repoCache.get(key);
+            if (entry) {
+                entry.tree = fresh;
+                entry.checkedAt = Date.now();
+            }
+            if (treeSig(fresh) === treeSig(state.cachedTree)) continue;
+            state.cachedTree = fresh;
+            invalidateFilterCache();
+            repaintTree();
+            changed = true;
+        } while (_syncAgain);
+        return changed;
+    })().finally(() => {
+        _syncRun = null;
+    });
+    return _syncRun;
+}
+
+document.addEventListener('ide:fs-changed', () => {
+    clearTimeout(_fsTimer);
+    _fsTimer = setTimeout(() => {
+        syncTreeFromDisk();
+    }, 400);
+});
+
+window.addEventListener('focus', () => {
+    if (Date.now() - _lastSync < 5000) return;
+    syncTreeFromDisk();
+});
+
 
 export async function loadRepo(repoPath, resetSel = true, skipGuard = false) {
     if (!skipGuard) {
