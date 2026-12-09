@@ -303,7 +303,6 @@ export function buildFilesReply({
   ambiguous = [],
   folders = [],
   blocked = [],
-  repeats = [],
 } = {}) {
   const notes = [];
   if (blocked.length) notes.push('Not available: ' + blocked.join(', '));
@@ -318,7 +317,6 @@ export function buildFilesReply({
     const more = f.total > f.files.length ? ' (+' + (f.total - f.files.length) + ' more)' : '';
     notes.push('Folder, not a file: ' + f.request + '. Files inside: ' + f.files.join(', ') + more);
   }
-  if (repeats.length) notes.push('Sent before, fresh copy attached: ' + repeats.join(', '));
   const parts = [];
   if (notes.length) parts.push(notes.join('\n'));
   if (String(contents).trim()) parts.push(String(contents).trim());

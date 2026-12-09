@@ -15,6 +15,14 @@ import {
 const RUN_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg>';
 const AUTO_POLL_MS = 2500;
 
+const BUILTIN_FN = {
+  id: 'builtin-get-codebase',
+  name: 'get codebase (active repo)',
+  type: 'structure',
+  folders: [],
+  files: true,
+};
+
 const BOARD_MOOD = {
   focus: 'active',
   next: 'idle',
@@ -43,6 +51,10 @@ function esc(s) {
 
 function currentRepo() {
   return appState.selectedRepoPath || '';
+}
+
+function repoName(repo) {
+  return String(repo || '').split(/[\\/]/).filter(Boolean).pop() || '';
 }
 
 function availSig(fns) {
@@ -112,6 +124,22 @@ export function createPanel(opts) {
     if (!el.hidden && tab === 'functions' && !editing) renderList();
   }
 
+  function builtinRowHtml() {
+    const repo = currentRepo();
+    const off = !repo;
+    const busy = busyId === BUILTIN_FN.id;
+    let agent = repo ? 'Whole repo: ' + repoName(repo) : 'No repo selected';
+    if (busy) agent = 'Running...';
+    return '<div class="ide-hd-row' + (off ? ' off' : '') + '" data-id="' + esc(BUILTIN_FN.id) + '" style="--bot:' + botColor(BUILTIN_FN.id) + '">' +
+      '<span class="ide-hd-bot" data-bot="' + esc(BUILTIN_FN.id) + '" data-mood="' + (busy ? 'active' : 'idle') + '"></span>' +
+      '<div class="ide-hd-info">' +
+        '<div class="ide-hd-name">' + esc(BUILTIN_FN.name) + '</div>' +
+        '<div class="ide-hd-agent">' + esc(agent) + '</div>' +
+      '</div>' +
+      '<button type="button" class="ide-hd-run" data-act="run" title="Copy the active repo codebase to the clipboard"' + (off ? ' disabled' : '') + '>' + (busy ? '...' : RUN_ICON) + '</button>' +
+    '</div>';
+  }
+
   function renderList() {
     editing = null;
     const fns = listFunctions();
@@ -120,9 +148,10 @@ export function createPanel(opts) {
     if (!avail.ready) {
       el.innerHTML =
         tabsHtml() +
-        '<div class="ide-hd-list"><div class="ide-hd-empty">Checking which functions fit this codebase...</div></div>' +
-        '<div class="ide-hd-msg"></div>' +
+        '<div class="ide-hd-list">' + builtinRowHtml() + '<div class="ide-hd-empty">Checking which functions fit this codebase...</div></div>' +
+        '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
         '<div class="ide-hd-foot"><button type="button" class="ide-hd-add" data-act="new">+ New function</button></div>';
+      mountBots();
       return;
     }
     const infoOf = (fn) => avail.map.get(fn.id) || null;
@@ -132,7 +161,7 @@ export function createPanel(opts) {
     };
     const hiddenFns = fns.filter((fn) => !usable(fn));
     const shown = showAll ? fns : fns.filter(usable);
-    let rows = '';
+    let rows = builtinRowHtml();
     for (const fn of shown) {
       const info = infoOf(fn);
       const off = !!(info && !info.ok);
@@ -157,16 +186,15 @@ export function createPanel(opts) {
         '<button type="button" class="ide-hd-mini del" data-act="del">Del</button>' +
       '</div>';
     }
-    let empty = 'No functions yet.';
     if (fns.length && !shown.length) {
-      empty = 'No function fits this codebase. ' + hiddenFns.length + ' hidden because their folders were not found.';
+      rows += '<div class="ide-hd-empty">' + esc('No custom function fits this codebase. ' + hiddenFns.length + ' hidden because their folders were not found.') + '</div>';
     }
     const toggle = hiddenFns.length
       ? '<button type="button" class="ide-hd-mini" data-act="togglehidden">' + (showAll ? 'Hide unavailable' : 'Show hidden (' + hiddenFns.length + ')') + '</button>'
       : '';
     el.innerHTML =
       tabsHtml() +
-      '<div class="ide-hd-list">' + (rows || '<div class="ide-hd-empty">' + esc(empty) + '</div>') + '</div>' +
+      '<div class="ide-hd-list">' + rows + '</div>' +
       '<div class="ide-hd-msg' + (msgWarn ? ' warn' : '') + '">' + esc(msg) + '</div>' +
       '<div class="ide-hd-foot">' + toggle + '<button type="button" class="ide-hd-add" data-act="new">+ New function</button></div>';
     mountBots();
@@ -461,7 +489,7 @@ export function createPanel(opts) {
   }
 
   async function runRow(id) {
-    const fn = listFunctions().find((x) => x.id === id);
+    const fn = id === BUILTIN_FN.id ? BUILTIN_FN : listFunctions().find((x) => x.id === id);
     if (!fn || busyId) return;
     busyId = id;
     msg = 'Running...';
