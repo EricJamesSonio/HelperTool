@@ -2422,6 +2422,10 @@ function vMaxX() {
 function curX() {
   const sl = els.ta.scrollLeft;
   const m = taMaxX();
+  if (m <= 0) {
+    hs.vx = 0;
+    return 0;
+  }
   if (Math.abs(sl - Math.min(hs.vx, m)) > 1) hs.vx = sl;
   return hs.vx;
 }

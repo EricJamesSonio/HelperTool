@@ -807,7 +807,7 @@ export default class TerminalUI {
     if (!content) return;
     const shellName = inst?.shell?.name || 'Terminal';
     const command = this._detectLastCommand(content);
-    const entries = this._parseBufferToEntries(content);
+    const entries = this._parseBufferToEntries(content).reverse();
     if (entries.length > 0) {
       showOutputViewer({
         title: `${shellName} \u2014 Output`,
