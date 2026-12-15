@@ -593,6 +593,7 @@
 
 .oc-input-area {
   flex-shrink: 0;
+  margin-top: auto;
   padding: 16px 24px;
   border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
   background: var(--bg-surface, #0a0c10);
