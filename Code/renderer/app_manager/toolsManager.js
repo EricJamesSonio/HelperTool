@@ -1289,3 +1289,7 @@ document.addEventListener('automation:open', async (e) => {
     console.error('[Tools] Automation:', err);
   }
 });
+document.addEventListener('blueprint:toggle', () => {
+  if (!on('blueprintLibraryTool')) return;
+  _run('blueprint');
+});
