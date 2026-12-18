@@ -74,6 +74,13 @@ export function close() {
 }
 
 function _buildPanel() {
+  if (!document.getElementById('bpStudyCss')) {
+    const link = document.createElement('link');
+    link.id = 'bpStudyCss';
+    link.rel = 'stylesheet';
+    link.href = new URL('./styles/study-mode.css', import.meta.url).href;
+    document.head.appendChild(link);
+  }
   _panel = document.createElement('div');
   _panel.id = 'bpPanel';
   _panel.className = 'bp-overlay';
@@ -82,6 +89,7 @@ function _buildPanel() {
       <div class="bp-header">
         <h2>${BP_ICON} Blueprint Library</h2>
         <div class="bp-header-right">
+          <button class="bp-study-btn" id="bpStudyBtn" title="Learn what each role should know">Study Mode</button>
           <button class="bp-btn-close" id="bpCloseBtn">${BP_CLOSE}</button>
         </div>
       </div>
@@ -111,6 +119,15 @@ function _buildPanel() {
   document.body.appendChild(_panel);
 
   _panel.querySelector('#bpCloseBtn').addEventListener('click', close);
+  _panel.querySelector('#bpStudyBtn').addEventListener('click', async () => {
+    try {
+      const mod = await import('./studyMode/studyUI.js');
+      _panel.__study = mod;
+      mod.openStudy(_panel.querySelector('.bp-container'));
+    } catch (err) {
+      console.error('[Blueprint] Study mode error:', err);
+    }
+  });
   _panel.querySelector('#bpCatAddBtn').addEventListener('click', _showNewCategoryModal);
   _panel.querySelector('#bpAddBtn').addEventListener('click', _createNewBlueprint);
   _panel.querySelector('#bpSearch').addEventListener('input', _onSearch);
@@ -125,6 +142,10 @@ function _buildPanel() {
 
 function _escHandler(e) {
   if (e.key === 'Escape') {
+    if (_panel && _panel.__study && _panel.__study.isStudyOpen()) {
+      _panel.__study.studyBack();
+      return;
+    }
     if (_detailModal) { _closeDetailModal(); return; }
     if (_open) {
       if (_editing) { _editing = false; _showDetailModal(); return; }
