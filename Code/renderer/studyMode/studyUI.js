@@ -1,4 +1,5 @@
 import { ROLES, getTopic } from './studyCurriculum.js';
+let _escCap = null;
 
 const LS_KEY = 'bpStudyLearned';
 
@@ -49,7 +50,14 @@ export function openStudy(host) {
   _root.addEventListener('click', _onClick);
   _state = { screen: 'roles', roleId: null, levelId: null, topicId: null };
   _render();
-  const panel = host.closest('.bp-overlay');
+  _escCap = (e) => {
+    if (e.key !== 'Escape' || !_root) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    studyBack();
+  };
+  window.addEventListener('keydown', _escCap, true);
+  const panel = host.closest('.bp-overlay, .rl-overlay') || (host.matches('.bp-overlay, .rl-overlay') ? host : null);
   if (panel) {
     _observer = new MutationObserver(() => {
       if (!panel.classList.contains('open')) closeStudy();
@@ -60,6 +68,10 @@ export function openStudy(host) {
 
 export function closeStudy() {
   if (_observer) { _observer.disconnect(); _observer = null; }
+  if (_escCap) {
+    window.removeEventListener('keydown', _escCap, true);
+    _escCap = null;
+  }
   if (_root) {
     _root.removeEventListener('click', _onClick);
     if (_root.parentNode) _root.parentNode.removeChild(_root);
