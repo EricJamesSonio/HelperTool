@@ -85,6 +85,7 @@ import './ideMode/index.js';
 import './gitAccounts/index.js';
 import './repoDetails/index.js';
 import { setExtraShortcuts } from './shortcutExtras.js';
+import './blueprintShortcut.js';
 
 
 
@@ -561,3 +562,14 @@ function initReqLibraryButton() {
 }
 
 window.addEventListener('DOMContentLoaded', initReqLibraryButton);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '.' || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+  if (e.repeat || e.defaultPrevented) return;
+  if (document.body.classList.contains('ide-mode')) return;
+  const el = document.activeElement;
+  const tag = el ? el.tagName : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (el && (el.isContentEditable || el.getAttribute('contenteditable') === 'true')) return;
+  e.preventDefault();
+  document.dispatchEvent(new CustomEvent('blueprint:toggle'));
+});

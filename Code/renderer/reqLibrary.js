@@ -899,9 +899,27 @@ function ensurePromptButton() {
     _panel.addEventListener('input', onPromptInput);
     _panel.addEventListener('keydown', onPromptKey);
   }
-  if (_panel.querySelector('[data-act="prompt"]')) return;
   const wrap = _panel.querySelector('.rl-search-wrap');
   if (!wrap) return;
+  if (!_panel.querySelector('#rlStudyBtn')) {
+    const study = document.createElement('button');
+    study.type = 'button';
+    study.id = 'rlStudyBtn';
+    study.className = 'rl-btn rl-btn-primary';
+    study.title = 'Learn what each role should know';
+    study.textContent = 'Study Mode';
+    study.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        const mod = await import('./studyMode/studyUI.js');
+        mod.openStudy(_panel);
+      } catch (err) {
+        console.error('[ReqLibrary] Study mode error:', err);
+      }
+    });
+    wrap.parentNode.insertBefore(study, wrap);
+  }
+  if (_panel.querySelector('[data-act="prompt"]')) return;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'rl-btn rl-btn-primary';

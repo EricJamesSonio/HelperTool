@@ -81,6 +81,17 @@ function _buildPanel() {
     link.href = new URL('./styles/study-mode.css', import.meta.url).href;
     document.head.appendChild(link);
   }
+  if (!document.getElementById('bpStudyBtnCss')) {
+    const style = document.createElement('style');
+    style.id = 'bpStudyBtnCss';
+    style.textContent =
+      '.bp-study-btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 16px;margin-left:6px;' +
+      'border:1px solid var(--accent,#3b82f6);border-radius:8px;background:var(--accent-dim,rgba(59,130,246,0.15));' +
+      'color:var(--accent,#3b82f6);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all 0.1s}' +
+      '.bp-study-btn:hover{background:var(--accent,#3b82f6);color:var(--accent-text,#000)}' +
+      '.bp-study-key{font-size:10px;font-weight:600;opacity:0.7;padding:1px 5px;border:1px solid currentColor;border-radius:4px}';
+    document.head.appendChild(style);
+  }
   _panel = document.createElement('div');
   _panel.id = 'bpPanel';
   _panel.className = 'bp-overlay';
@@ -88,8 +99,8 @@ function _buildPanel() {
     <div class="bp-container">
       <div class="bp-header">
         <h2>${BP_ICON} Blueprint Library</h2>
+        <button class="bp-study-btn" id="bpStudyBtn" title="Learn what each role should know">Study Mode</button>
         <div class="bp-header-right">
-          <button class="bp-study-btn" id="bpStudyBtn" title="Learn what each role should know">Study Mode</button>
           <button class="bp-btn-close" id="bpCloseBtn">${BP_CLOSE}</button>
         </div>
       </div>
