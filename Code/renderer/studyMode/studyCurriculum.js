@@ -4,9 +4,12 @@ import { ML_TOPICS } from './studyTopicsML.js';
 import { WEB2_TOPICS } from './studyTopicsWeb2.js';
 import { SE2_TOPICS } from './studyTopicsSE2.js';
 import { ML2_TOPICS } from './studyTopicsML2.js';
+import { WEB3_TOPICS } from './studyTopicsWeb3.js';
+import { LEAD_TOPICS } from './studyTopicsLead.js';
+import { ML3_TOPICS } from './studyTopicsML3.js';
 
 const _map = {};
-for (const t of [].concat(WEB_TOPICS, SYSTEMS_TOPICS, ML_TOPICS, WEB2_TOPICS, SE2_TOPICS, ML2_TOPICS)) {
+for (const t of [].concat(WEB_TOPICS, SYSTEMS_TOPICS, ML_TOPICS, WEB2_TOPICS, SE2_TOPICS, ML2_TOPICS, WEB3_TOPICS, LEAD_TOPICS, ML3_TOPICS)) {
   _map[t.id] = t;
 }
 
@@ -26,9 +29,9 @@ export const ROLES = [
         blurb: 'Core web platform skills and the habits that keep code working.',
         groups: [
           { name: 'Web foundations', topics: ['http-basics', 'html-css-layout', 'js-event-loop', 'typescript-types'] },
-          { name: 'APIs and data', topics: ['rest-apis', 'sql-basics', { n: 'JSON and forms', d: 'Send, validate and display structured data safely.' }] },
-          { name: 'Quality', topics: ['testing-pyramid', { n: 'Browser DevTools', d: 'Network, Elements, Console and Performance panels.' }] },
-          { name: 'Tooling', topics: ['git-workflow', { n: 'npm and package management', d: 'Dependencies, lockfiles and semantic versioning.' }] },
+          { name: 'APIs and data', topics: ['rest-apis', 'json-forms', 'sql-basics'] },
+          { name: 'Quality', topics: ['testing-pyramid', 'devtools'] },
+          { name: 'Tooling', topics: ['git-workflow', 'npm-packages'] },
         ],
       },
       {
@@ -59,7 +62,7 @@ export const ROLES = [
         name: 'Staff / Lead',
         blurb: 'Sets technical direction across teams.',
         groups: [
-          { name: 'Direction', topics: [{ n: 'Platform and architecture strategy', d: 'Choose shared foundations that many teams can build on.' }, { n: 'Cross-team technical leadership', d: 'Align teams without direct authority.' }, { n: 'Cost and capacity planning', d: 'Forecast load and spend, and design for both.' }] },
+          { name: 'Direction', topics: ['platform-strategy', 'cross-team-leadership', 'cost-capacity'] },
         ],
       },
     ],
@@ -106,7 +109,8 @@ export const ROLES = [
         name: 'Staff / Lead',
         blurb: 'Shapes architecture and engineering practice across an organization.',
         groups: [
-          { name: 'Direction', topics: [{ n: 'Architecture governance', d: 'Lightweight review, decision records and shared standards.' }, { n: 'Build vs buy', d: 'Total cost, risk and strategic fit.' }, { n: 'Mentoring and growing engineers', d: 'Multiply the output of the whole team.' }] },
+          { name: 'Direction', topics: ['architecture-governance', 'build-vs-buy', 'platform-strategy', 'cross-team-leadership', 'cost-capacity'] },
+          { name: 'People', topics: ['mentoring'] },
         ],
       },
     ],
@@ -124,7 +128,7 @@ export const ROLES = [
           { name: 'Math foundations', topics: ['linear-algebra', 'probability-stats'] },
           { name: 'Core ML', topics: ['overfitting-bias-variance', 'train-eval-metrics', 'gradient-descent'] },
           { name: 'Classic models and data', topics: ['linear-logistic-regression', 'tree-ensembles', 'data-cleaning-eda'] },
-          { name: 'Tools', topics: [{ n: 'Python, NumPy and pandas', d: 'Vectorized computation and tabular data handling.' }] },
+          { name: 'Tools', topics: ['python-numpy-pandas'] },
         ],
       },
       {
@@ -133,7 +137,7 @@ export const ROLES = [
         blurb: 'Deep learning and modern architectures.',
         groups: [
           { name: 'Deep learning', topics: ['neural-networks-backprop', 'cnn', 'transformers-attention'] },
-          { name: 'Practice', topics: ['hyperparameter-tuning', 'embeddings-vector-search', { n: 'Feature engineering', d: 'Turn raw data into signals a model can use.' }, { n: 'PyTorch', d: 'Tensors, autograd, datasets and training loops.' }] },
+          { name: 'Practice', topics: ['feature-engineering', 'hyperparameter-tuning', 'embeddings-vector-search', 'pytorch'] },
         ],
       },
       {
@@ -143,7 +147,7 @@ export const ROLES = [
         groups: [
           { name: 'LLM systems', topics: ['rag', 'lora-finetuning', 'llm-evaluation'] },
           { name: 'Production', topics: ['mlops-deployment', 'distributed-training', 'inference-optimization'] },
-          { name: 'Responsibility', topics: [{ n: 'Responsible AI', d: 'Bias testing, privacy, safety evaluation and documentation.' }] },
+          { name: 'Responsibility', topics: ['responsible-ai'] },
         ],
       },
       {
@@ -151,7 +155,7 @@ export const ROLES = [
         name: 'Staff / Lead',
         blurb: 'Defines ML strategy and platform direction.',
         groups: [
-          { name: 'Direction', topics: [{ n: 'ML platform strategy', d: 'Shared feature, training and serving infrastructure.' }, { n: 'Research to production', d: 'Decide which ideas are worth productizing and how to de-risk them.' }, { n: 'Measuring ML impact', d: 'Tie offline metrics to online business outcomes.' }] },
+          { name: 'Direction', topics: ['ml-platform-strategy', 'research-to-production', 'measuring-ml-impact'] },
         ],
       },
     ],

@@ -1,0 +1,262 @@
+export const LEAD_TOPICS = [
+  {
+    id: 'platform-strategy',
+    name: 'Platform and Architecture Strategy',
+    area: 'Direction',
+    short: 'Shared foundations that many teams build on, treated as a product.',
+    summary: 'An internal platform provides common capabilities such as deployment, observability, data and authentication so product teams do not rebuild them. Good platforms are built as products for internal customers, and make the right way the easy way.',
+    visuals: [
+      { type: 'layers', cap: 'Platform layers, top is closest to product work', layers: [
+        { t: 'Product teams', s: 'build features that users see' },
+        { t: 'Golden paths and self-service', s: 'templates, CLI or portal to create, deploy and run a service' },
+        { t: 'Shared capabilities', s: 'CI/CD, observability, auth, data stores, messaging' },
+        { t: 'Infrastructure', s: 'cloud accounts, networking, clusters' },
+      ] },
+      { type: 'compare', cap: 'Two ways to drive adoption', left: { title: 'Mandate', items: ['Teams must use the platform', 'Fast adoption on paper', 'Breeds workarounds and resentment when it does not fit'] }, right: { title: 'Paved road', items: ['The platform path is easiest and best supported', 'Teams may leave it with a clear reason and their own cost', 'Adoption reflects real value'] } },
+    ],
+    ideas: [
+      'Treat the platform as a product: find your users, interview them, measure adoption and satisfaction, and own a roadmap.',
+      'The aim is lower cognitive load for product teams, so they spend time on their domain instead of infrastructure details.',
+      'A golden path is an opinionated, well-supported way to do a common task. It standardizes without forbidding exceptions.',
+      'Measure outcomes: lead time for changes, deployment frequency, time to first deploy for a new service, and incident rate.',
+      'Do not build a platform before at least a few teams share the same need. Extract it from real repeated work.',
+      'Platform teams need clear ownership, on-call, documentation and a way to say no to one-off requests.',
+    ],
+    usedWhen: [
+      'Many teams repeat the same infrastructure work, or inconsistency is slowing delivery and creating risk.',
+    ],
+    avoidWhen: [
+      'A small company with one or two teams. A platform team there is overhead, and shared scripts are enough.',
+    ],
+    qa: [
+      { q: 'How do I know the platform is working?', a: 'Product teams adopt it voluntarily, new services reach production faster, incidents from infrastructure mistakes fall, and satisfaction surveys are positive. Low adoption is a signal to fix the product, not to mandate it.' },
+      { q: 'Standardize or allow flexibility?', a: 'Standardize the common 80 percent that gives economies of scale (build, deploy, observability, security). Allow exceptions where a team has a real need and accepts the support cost.' },
+      { q: 'What is the biggest failure mode of platform teams?', a: 'Building in isolation what engineers think is elegant instead of what users need, then launching it with no migration help.' },
+    ],
+    pitfalls: [
+      'An ivory tower platform that nobody asked for.',
+      'Forcing migration without tooling or help.',
+      'No one owns support, so the platform decays.',
+    ],
+  },
+  {
+    id: 'cross-team-leadership',
+    name: 'Cross-Team Technical Leadership',
+    area: 'Direction',
+    short: 'Aligning teams and getting hard things done without authority.',
+    summary: 'At staff level most important work crosses team boundaries and nobody reports to you. Influence comes from clear writing, trust, shared goals and making the right thing easy for others to agree to.',
+    visuals: [
+      { type: 'flow', cap: 'A repeatable way to drive a cross-team change', steps: [
+        { t: 'Find the shared goal', s: 'what does each team care about?' },
+        { t: 'Write the proposal', s: 'problem, options, recommendation' },
+        { t: 'Pre-wire', s: 'talk to affected people before the meeting' },
+        { t: 'Decide', s: 'one owner, a date, recorded outcome' },
+        { t: 'Support execution', s: 'unblock, review, adapt' },
+        { t: 'Close the loop', s: 'measure and share results' },
+      ] },
+      { type: 'layers', dir: 'none', cap: 'Sources of influence without authority', layers: [
+        { t: 'Credibility', s: 'a record of sound judgment and delivered results' },
+        { t: 'Relationships', s: 'trust built before you need it' },
+        { t: 'Clear communication', s: 'short documents, honest trade-offs' },
+        { t: 'Shared incentives', s: 'link the change to what others are measured on' },
+      ] },
+    ],
+    ideas: [
+      'Listen first. Understand each team constraints and goals before proposing, and describe their concerns accurately.',
+      'Write it down. A clear document scales your influence and lets people react asynchronously.',
+      'Pre-wire decisions: no important person should first hear about a proposal in the decision meeting.',
+      'Disagree and commit: argue the options hard, then support the decision fully once it is made.',
+      'Make work visible with a simple plan, milestones and a single place for status.',
+      'Give credit publicly and sponsor others by handing them visible, high-impact work.',
+      'Pick your battles. Spend influence on decisions that are costly to reverse.',
+    ],
+    usedWhen: [
+      'Migrations, shared standards, architecture changes and incidents that span several teams.',
+    ],
+    qa: [
+      { q: 'How do I get a team to adopt something when I cannot tell them to?', a: 'Show them the benefit in their own terms, lower their cost of adopting (tooling, migration help, a pilot), find a friendly early adopter, and share that team results.' },
+      { q: 'What do I do when two teams disagree on a technical direction?', a: 'Get the options and trade-offs written side by side, agree on the criteria first, involve a neutral reviewer, and escalate to a decision owner with a deadline if consensus does not come.' },
+      { q: 'How do I avoid becoming a bottleneck?', a: 'Write principles and examples, delegate decisions with clear guardrails, and develop other people so reviews and designs do not all route through you.' },
+    ],
+    pitfalls: [
+      'Escalating before trying to understand the other side.',
+      'Surprising people in public meetings.',
+      'Doing the work yourself instead of enabling the team that owns it.',
+    ],
+  },
+  {
+    id: 'cost-capacity',
+    name: 'Cost and Capacity Planning',
+    area: 'Direction',
+    short: 'Forecast load and spend, and design for both.',
+    summary: 'Capacity planning makes sure the system can handle expected demand with enough headroom. Cost planning makes sure you do not pay far more than needed. Both start from measuring real usage.',
+    visuals: [
+      { type: 'flow', cap: 'A capacity planning cycle', steps: [
+        { t: 'Measure', s: 'requests per second, latency percentiles, utilization' },
+        { t: 'Model', s: 'cost per unit of work, limits per instance' },
+        { t: 'Forecast', s: 'growth, launches, seasonal peaks' },
+        { t: 'Test', s: 'load test to find real limits' },
+        { t: 'Provision and automate', s: 'autoscaling, alerts on headroom' },
+        { t: 'Review', s: 'compare forecast with reality' },
+      ] },
+      { type: 'layers', dir: 'none', cap: 'Common cloud cost levers', layers: [
+        { t: 'Right-size', s: 'match instance size to actual usage' },
+        { t: 'Commitments', s: 'reserved capacity or savings plans for steady baseline load' },
+        { t: 'Spot or preemptible capacity', s: 'cheap, but can be reclaimed, so only for fault-tolerant work' },
+        { t: 'Storage tiers and retention', s: 'move cold data to cheaper storage, delete what you do not need' },
+        { t: 'Data transfer', s: 'egress and cross-region traffic is often a surprise on the bill' },
+      ] },
+    ],
+    ideas: [
+      'Use percentiles (p95, p99), not averages, to judge latency and load. Peaks decide capacity, not the mean.',
+      'Little law: the average number of requests in the system equals arrival rate times average time in the system. It helps size connection pools and worker counts.',
+      'Keep headroom so the system survives a failure. A common rule is N+1: enough capacity to lose one node or zone and still serve peak load.',
+      'Unit economics: track cost per request, per active user or per order, so growth and cost can be compared directly.',
+      'Tag resources by team and service so cost can be attributed. This practice is often called FinOps.',
+      'Autoscaling reacts to load but takes time to add capacity, so keep a buffer for sudden spikes and test scaling behavior.',
+      'Load test before launches. Capacity bottlenecks are often databases, connection limits and third-party quotas, not the web servers.',
+    ],
+    usedWhen: [
+      'Before launches and marketing events, when growth is fast, and during budget planning.',
+    ],
+    avoidWhen: [
+      'Cutting cost by removing redundancy or observability that protect reliability.',
+    ],
+    qa: [
+      { q: 'How much headroom should I keep?', a: 'It depends on how fast load can spike and how fast you can add capacity. Many teams size so peak load uses well under full capacity and keeps N+1 failure tolerance. Choose the number from load tests and incidents, not a rule of thumb.' },
+      { q: 'Autoscale or provision for peak?', a: 'Autoscale variable demand to save money, and reserve or provision the steady baseline. Pre-scale before known events because scaling is not instant.' },
+      { q: 'Why did our cloud bill jump?', a: 'Common causes are unbounded logs or metrics, data transfer, idle or oversized resources, forgotten test environments and a retry storm. Break the bill down by tag and service to find the source.' },
+    ],
+    pitfalls: [
+      'Forecasting from average load only.',
+      'Optimizing cost without measuring the effect on latency or reliability.',
+      'No owner per resource, so nobody turns anything off.',
+    ],
+  },
+  {
+    id: 'architecture-governance',
+    name: 'Architecture Governance',
+    area: 'Direction',
+    short: 'Lightweight review, decision records and shared standards.',
+    summary: 'Governance keeps many teams moving in compatible directions without slowing them down. The modern approach favors guardrails, clear decision records and automated checks over heavy approval boards.',
+    visuals: [
+      { type: 'compare', cap: 'Gates versus guardrails', left: { title: 'Gatekeeping', items: ['A central board approves every design', 'Becomes a bottleneck and queue', 'Teams route around it or hide changes'] }, right: { title: 'Guardrails', items: ['Clear principles, templates and automated checks', 'Teams decide inside the guardrails', 'Review is reserved for high-risk or irreversible decisions'] } },
+      { type: 'flow', cap: 'Light decision process', steps: [
+        { t: 'Propose', s: 'short design doc or RFC' },
+        { t: 'Review', s: 'async comments, a few named reviewers' },
+        { t: 'Decide', s: 'owner records an ADR' },
+        { t: 'Enforce', s: 'automated checks where possible' },
+        { t: 'Revisit', s: 'when context changes' },
+      ] },
+    ],
+    ideas: [
+      'Architecture Decision Records capture context, decision and consequences for each significant choice, in version control next to the code.',
+      'Fitness functions are automated tests of architectural rules, such as no module may import from a forbidden layer, or response time stays under a threshold.',
+      'A technology radar lists what is adopted, trial, assess and hold, so teams know which tools are supported.',
+      'Standards should have an escape hatch: a documented way to deviate when there is a good reason.',
+      'Focus governance on two-way versus one-way doors: be careful with decisions that are hard to undo, and let teams move fast on reversible ones.',
+      'Governance is a service to teams. If people avoid it, it is too costly.',
+    ],
+    usedWhen: [
+      'Several teams share systems, data or infrastructure and drift would create real cost.',
+    ],
+    avoidWhen: [
+      'Reviewing every small decision. It slows delivery and teaches people to hide work.',
+    ],
+    qa: [
+      { q: 'How do I enforce architecture without a review board?', a: 'Encode the rules as automated checks in CI (dependency rules, linting, contract tests), provide templates that follow the standards by default, and review only exceptions.' },
+      { q: 'What goes in an ADR?', a: 'Title, status, the context and forces, the decision, the alternatives considered and the consequences, positive and negative. Keep it to a page.' },
+      { q: 'How do I keep standards from becoming outdated?', a: 'Give each standard an owner, review it on a schedule, and retire it when it no longer helps. Gather feedback from the teams using it.' },
+    ],
+    pitfalls: [
+      'Approval boards with long queues.',
+      'Standards nobody can find, or that are never updated.',
+      'Documenting decisions but never checking they are followed.',
+    ],
+  },
+  {
+    id: 'build-vs-buy',
+    name: 'Build vs Buy',
+    area: 'Direction',
+    short: 'Total cost, risk and strategic fit.',
+    summary: 'Build vs buy decides whether to write software yourself or adopt a product, service or open source project. The right answer depends on whether the capability differentiates your business, the full cost over time and the risks you take on.',
+    visuals: [
+      { type: 'flow', cap: 'A decision path', steps: [
+        { t: 'Is it a core differentiator?', s: 'does it make you win?' },
+        { t: 'Does a good fit exist?', s: 'features, scale, security' },
+        { t: 'Compare total cost', s: 'multi-year, not just year one' },
+        { t: 'Assess risks and exit', s: 'lock-in, vendor health' },
+        { t: 'Pilot and decide', s: 'record the decision and revisit date' },
+      ] },
+      { type: 'compare', cap: 'What each side really costs', left: { title: 'Build', items: ['Engineering time to build', 'Ongoing maintenance, upgrades, on-call and security work', 'Full control and fit'] }, right: { title: 'Buy or adopt', items: ['License or usage fees that grow with scale', 'Integration, migration and training effort', 'Dependence on the vendor roadmap, pricing and uptime'] } },
+    ],
+    ideas: [
+      'Build what differentiates you. Buy what is commodity, such as authentication, payments, email delivery or monitoring, unless it is the heart of your product.',
+      'The cost of building is mostly the long tail of maintenance, which often exceeds the initial effort. Include it in the comparison.',
+      'The middle path is open source or a managed service of an open source tool, which can reduce lock-in but still needs operating skill.',
+      'Evaluate exit cost up front: data export, open standards, and how hard migration would be if the vendor changes price or disappears.',
+      'Run a time-boxed proof of concept against your real requirements before committing.',
+      'Check security, compliance, data residency and support terms, not only features.',
+    ],
+    usedWhen: [
+      'Choosing databases, search, auth, observability, CI, feature flags, internal tools and any large component.',
+    ],
+    avoidWhen: [
+      'Building out of pride (not invented here) or buying because of a persuasive sales demo.',
+    ],
+    qa: [
+      { q: 'When is building the right call?', a: 'When it is core to your competitive advantage, nothing on the market fits well enough, or the integration and customization cost of buying approaches the cost of building, and you have the people to maintain it for years.' },
+      { q: 'How do I compare cost fairly?', a: 'Model several years: for build, salaries, infrastructure and maintenance; for buy, fees at projected scale plus integration and switching costs. Include opportunity cost, because the engineers could be building something else.' },
+      { q: 'How do I reduce vendor lock-in?', a: 'Use open standards and formats, keep a thin abstraction at the integration boundary, store your own copy of data, and know the migration path before you sign.' },
+    ],
+    pitfalls: [
+      'Comparing only year-one cost.',
+      'Underestimating how much customization a bought product needs.',
+      'Skipping the decision record, so the choice is relitigated later.',
+    ],
+  },
+  {
+    id: 'mentoring',
+    name: 'Mentoring and Growing Engineers',
+    area: 'Direction',
+    short: 'Multiply the output of the whole team.',
+    summary: 'Senior engineers create more impact by making others better than by working alone. Mentoring, feedback, delegation and sponsorship help people grow faster and make the team resilient.',
+    visuals: [
+      { type: 'layers', dir: 'none', cap: 'Ways to support growth', layers: [
+        { t: 'Mentoring', s: 'share experience and advice when asked' },
+        { t: 'Coaching', s: 'ask questions so the person finds the answer' },
+        { t: 'Feedback', s: 'specific, timely observations on behavior and impact' },
+        { t: 'Delegation', s: 'hand over real, stretching work with support' },
+        { t: 'Sponsorship', s: 'advocate for the person when you are in the room and they are not' },
+      ] },
+      { type: 'flow', cap: 'The SBI feedback pattern', steps: [
+        { t: 'Situation', s: 'when and where it happened' },
+        { t: 'Behavior', s: 'what you observed, factually' },
+        { t: 'Impact', s: 'the effect on the team or product' },
+        { t: 'Next step', s: 'ask for their view, agree what to try' },
+      ] },
+    ],
+    ideas: [
+      'Agree on goals first: what does the person want to be able to do in six to twelve months?',
+      'Code review is teaching. Explain the reason behind a comment, point to examples, and separate must-fix from preference.',
+      'Delegate outcomes, not just tasks: give the context, constraints, what good looks like and when to check in. Then let them own the how.',
+      'Pairing and shadowing transfer tacit knowledge that documents miss. Let the mentee drive.',
+      'Psychological safety lets people ask questions and report mistakes early. React to errors with curiosity and a focus on the system.',
+      'Resist fixing things yourself. Making a junior engineer struggle a little, with a safety net, is how skills form.',
+      'Write down what you teach (guides, examples, decision records) so it scales beyond one-to-one time.',
+    ],
+    usedWhen: [
+      'Onboarding, promotions, new tech leads and anywhere team capability is the constraint.',
+    ],
+    qa: [
+      { q: 'How do I give critical feedback well?', a: 'Do it privately and soon after the event, describe the specific behavior and its impact rather than labeling the person, ask for their perspective, and agree on one concrete change. Also give positive feedback with the same specificity.' },
+      { q: 'What is the difference between a mentor and a sponsor?', a: 'A mentor advises and shares knowledge. A sponsor uses their influence to create opportunities for the person, such as recommending them for a project or promotion.' },
+      { q: 'How much should I help when someone is stuck?', a: 'Start with questions and hints. Give more direct help as the cost of being stuck rises with time or risk. The goal is for them to solve it, with you available as a safety net.' },
+    ],
+    pitfalls: [
+      'Becoming the bottleneck by always answering instead of teaching.',
+      'Vague feedback such as be more proactive.',
+      'Only supporting people who are similar to you.',
+    ],
+  },
+];
