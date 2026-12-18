@@ -1,0 +1,537 @@
+export const WEB_TOPICS = [
+  {
+    id: 'http-basics',
+    name: 'HTTP and the Request Cycle',
+    area: 'Web foundations',
+    short: 'Requests, responses, methods, status codes and headers.',
+    summary: 'HTTP is the request and response protocol the web runs on. A client sends a method, a URL, headers and an optional body. The server answers with a status code, headers and a body.',
+    visuals: [
+      { type: 'flow', cap: 'What happens when you open a URL', steps: [
+        { t: 'Browser', s: 'parses the URL' },
+        { t: 'DNS', s: 'name to IP address' },
+        { t: 'TCP + TLS', s: 'connect and encrypt' },
+        { t: 'HTTP request', s: 'GET /page' },
+        { t: 'Server', s: 'app and database' },
+        { t: 'Response', s: '200 + HTML' },
+      ] },
+      { type: 'layers', dir: 'none', cap: 'Status code families', layers: [
+        { t: '2xx Success', s: '200 OK, 201 Created, 204 No Content' },
+        { t: '3xx Redirect', s: '301 Moved Permanently, 304 Not Modified' },
+        { t: '4xx Client error', s: '400, 401, 403, 404, 429' },
+        { t: '5xx Server error', s: '500, 502, 503, 504' },
+      ] },
+    ],
+    ideas: [
+      'Methods carry intent: GET reads, POST creates or triggers, PUT replaces, PATCH partially updates, DELETE removes.',
+      'Safe methods (GET, HEAD, OPTIONS) do not change server state. Idempotent methods (GET, PUT, DELETE) have the same effect whether sent once or many times.',
+      'HTTP/1.1 sends requests one after another per connection. HTTP/2 multiplexes many requests over one connection. HTTP/3 does the same over QUIC, which runs on UDP.',
+      'HTTPS is HTTP inside TLS: it encrypts traffic and lets the client verify the server certificate.',
+      'Headers carry metadata: Content-Type, Authorization, Cache-Control, Set-Cookie and many more.',
+    ],
+    usedWhen: [
+      'Debugging any web problem: the Network tab shows exactly what was sent and received.',
+      'Designing or consuming an API.',
+      'Reasoning about caching, cookies, redirects and CORS.',
+    ],
+    qa: [
+      { q: 'What is the difference between PUT and PATCH?', a: 'PUT replaces the whole resource with the body you send and is idempotent. PATCH applies a partial change and is not guaranteed to be idempotent, depending on how the patch is defined.' },
+      { q: 'What does idempotent mean, and why does it matter?', a: 'Repeating the same request leaves the server in the same state as sending it once. It matters because networks fail: a client can safely retry an idempotent request after a timeout without causing duplicate effects.' },
+      { q: 'What is the difference between 401 and 403?', a: '401 means the request is not authenticated: credentials are missing or invalid. 403 means the server knows who you are but you are not allowed to do this.' },
+      { q: 'What does a 304 response mean?', a: 'Not Modified. The client sent a validator such as If-None-Match with an ETag, and the server confirms the cached copy is still current, so no body is sent.' },
+    ],
+    pitfalls: [
+      'Using GET for actions that change data. Browsers, crawlers and prefetchers assume GET is safe.',
+      'Returning 200 with an error message in the body, which hides failures from clients and monitoring.',
+      'Putting secrets in URLs, which end up in logs and browser history.',
+    ],
+  },
+  {
+    id: 'html-css-layout',
+    name: 'HTML, CSS and Layout',
+    area: 'Web foundations',
+    short: 'Semantic markup, the box model, Flexbox and Grid.',
+    summary: 'HTML describes the structure and meaning of a page. CSS controls presentation. Good layout comes from understanding the box model and choosing Flexbox or Grid for the job.',
+    visuals: [
+      { type: 'layers', cap: 'The CSS box model, from outside to inside', layers: [
+        { t: 'Margin', s: 'space outside the border' },
+        { t: 'Border', s: 'the edge of the box' },
+        { t: 'Padding', s: 'space between border and content' },
+        { t: 'Content', s: 'text, images, children' },
+      ] },
+      { type: 'compare', cap: 'Choosing a layout system', left: { title: 'Flexbox (one dimension)', items: ['Lay out items in a row or a column', 'Content decides sizes', 'Nav bars, toolbars, card rows, centering'] }, right: { title: 'Grid (two dimensions)', items: ['Rows and columns together', 'Layout decides sizes', 'Page layouts, galleries, dashboards'] } },
+    ],
+    ideas: [
+      'Use semantic elements (header, nav, main, article, button) instead of generic divs. They give accessibility and SEO for free.',
+      'Set box-sizing: border-box so width includes padding and border. Sizing becomes predictable.',
+      'Design mobile first, then add media queries for larger screens.',
+      'Specificity and the cascade decide which rule wins. Keep selectors flat and low specificity.',
+      'Accessibility basics: alt text, label elements for inputs, visible focus, sufficient color contrast and keyboard operation.',
+    ],
+    usedWhen: [
+      'Building any user interface in a browser.',
+      'Making pages work across screen sizes and assistive technology.',
+    ],
+    qa: [
+      { q: 'When should I use Grid and when Flexbox?', a: 'Use Flexbox when you are arranging items along one axis and want content to drive sizing. Use Grid when you need to control rows and columns together. They combine well: a Grid page layout with Flexbox inside components.' },
+      { q: 'Why use border-box?', a: 'With the default content-box, padding and border are added on top of width, so a 300px box with padding becomes wider than 300px. With border-box the declared width is the final width.' },
+      { q: 'Why does semantic HTML matter?', a: 'Screen readers, search engines and browser features such as form validation and keyboard handling rely on the right elements. A real button works with keyboard and screen readers. A clickable div does not without extra work.' },
+    ],
+    pitfalls: [
+      'Using div and span for everything.',
+      'Fixed pixel widths that break on small screens.',
+      'Removing the focus outline without providing a replacement.',
+    ],
+  },
+  {
+    id: 'js-event-loop',
+    name: 'JavaScript Async and the Event Loop',
+    area: 'Web foundations',
+    short: 'Call stack, task queue, microtasks, promises and async/await.',
+    summary: 'JavaScript runs your code on one thread with a call stack. Asynchronous work is handed to the environment, and callbacks are queued. The event loop moves queued work onto the stack when the stack is empty.',
+    visuals: [
+      { type: 'flow', cap: 'One turn of the event loop', steps: [
+        { t: 'Run script', s: 'until call stack is empty' },
+        { t: 'Microtasks', s: 'promise callbacks, all of them' },
+        { t: 'Render', s: 'browser may paint' },
+        { t: 'Next task', s: 'timer, click, network' },
+      ] },
+      { type: 'fan', cap: 'Where async callbacks wait', top: { t: 'Event loop', s: 'picks the next job' }, items: [
+        { t: 'Microtask queue', s: 'Promise.then, queueMicrotask. Runs first.' },
+        { t: 'Task queue', s: 'setTimeout, events, I/O callbacks. Runs after.' },
+      ] },
+    ],
+    ideas: [
+      'The main thread does one thing at a time. Long synchronous work freezes the page.',
+      'After the current task finishes, the engine drains the whole microtask queue before the next task or paint.',
+      'A promise is a placeholder for a future value. async/await is syntax over promises.',
+      'Parallel CPU work needs Web Workers or worker threads. Async I/O does not use extra threads in your code.',
+    ],
+    usedWhen: [
+      'Fetching data, timers and user events in the browser.',
+      'Handling many concurrent connections in Node.js.',
+    ],
+    avoidWhen: [
+      'Heavy CPU work on the main thread. Move it to a worker instead.',
+    ],
+    qa: [
+      { q: 'Why does Promise.then run before setTimeout(fn, 0)?', a: 'Promise callbacks are microtasks and run as soon as the current stack empties. setTimeout callbacks are tasks and wait for the next turn of the event loop.' },
+      { q: 'Is JavaScript multithreaded?', a: 'Your code runs on a single main thread per realm. Concurrency comes from the environment handling I/O in the background. For real parallelism you use Web Workers or Node worker threads.' },
+      { q: 'What blocks the event loop?', a: 'Any long synchronous work: big loops, heavy JSON parsing, synchronous file reads. While it runs, no events, timers or rendering are processed.' },
+      { q: 'How do I run several async calls in parallel?', a: 'Start them all first and then await them together with Promise.all (fails fast) or Promise.allSettled (collects every result). Awaiting each one in a loop runs them one after another.' },
+    ],
+    pitfalls: [
+      'Forgetting await, so you get a promise instead of a value.',
+      'Using async callbacks inside forEach, which does not wait for them.',
+      'Unhandled promise rejections that fail silently.',
+    ],
+  },
+  {
+    id: 'rest-apis',
+    name: 'Designing REST APIs',
+    area: 'APIs and data',
+    short: 'Resources, methods, status codes, pagination and idempotency.',
+    summary: 'REST organizes an API around resources identified by URLs and manipulated with standard HTTP methods. Each request is stateless: it carries everything the server needs.',
+    visuals: [
+      { type: 'layers', dir: 'none', cap: 'Resource-oriented URLs', layers: [
+        { t: 'GET /users', s: 'list users' },
+        { t: 'POST /users', s: 'create a user, respond 201 Created' },
+        { t: 'GET /users/42', s: 'read one user' },
+        { t: 'PATCH /users/42', s: 'update fields' },
+        { t: 'DELETE /users/42', s: 'remove, respond 204 No Content' },
+      ] },
+      { type: 'compare', cap: 'Two ways to paginate', left: { title: 'Offset', items: ['?page=3&limit=20', 'Simple and supports jumping to a page', 'Slow on deep pages, can skip or repeat rows when data changes'] }, right: { title: 'Cursor (keyset)', items: ['?after=abc123&limit=20', 'Stable and fast at any depth', 'No random page jumps'] } },
+    ],
+    ideas: [
+      'Use nouns for resources and let the HTTP method carry the verb.',
+      'Return accurate status codes and a consistent JSON error shape.',
+      'Version deliberately (for example /v1 or a header) and avoid breaking existing clients.',
+      'Make unsafe operations retry-safe with an idempotency key, so a repeated POST does not create duplicates.',
+      'Validate input at the boundary and never trust the client.',
+    ],
+    usedWhen: [
+      'Public or internal HTTP APIs consumed by many different clients.',
+      'You want to benefit from standard HTTP caching and tooling.',
+    ],
+    avoidWhen: [
+      'Clients need flexible, deeply nested queries where over-fetching hurts. Consider GraphQL.',
+      'Low-latency internal calls between services with strict schemas. Consider gRPC.',
+    ],
+    qa: [
+      { q: 'REST or GraphQL?', a: 'REST is simple, cache-friendly and has mature tooling. GraphQL lets clients ask for exactly the fields they need in one request, at the cost of more server complexity and harder HTTP caching. Many teams use both.' },
+      { q: 'How do I make POST safe to retry?', a: 'Have the client send a unique Idempotency-Key. The server stores the result of the first request under that key and returns the same result for repeats.' },
+      { q: 'Offset or cursor pagination?', a: 'Use offset for small, mostly static lists where page numbers are needed. Use cursor pagination for large or fast-changing data and infinite scroll.' },
+    ],
+    pitfalls: [
+      'Verbs in URLs such as /getUser or /deleteUser.',
+      'Breaking changes shipped without versioning.',
+      'Returning unbounded lists with no pagination.',
+    ],
+  },
+  {
+    id: 'big-o',
+    name: 'Big-O and Complexity',
+    area: 'Computer science basics',
+    short: 'How running time and memory grow with input size.',
+    summary: 'Big-O describes how the cost of an algorithm grows as the input size n grows. It ignores constants and focuses on the shape of growth, which dominates for large inputs.',
+    visuals: [
+      { type: 'bars', cap: 'Relative growth for large n (widths are illustrative, log-scaled)', items: [
+        { t: 'O(1)', w: 3, s: 'array index, hash lookup (average)' },
+        { t: 'O(log n)', w: 14, s: 'binary search, balanced tree' },
+        { t: 'O(n)', w: 38, s: 'scan a list' },
+        { t: 'O(n log n)', w: 55, s: 'efficient sorting' },
+        { t: 'O(n^2)', w: 78, s: 'nested loops over the same data' },
+        { t: 'O(2^n)', w: 100, s: 'brute-force subsets' },
+      ] },
+    ],
+    ideas: [
+      'Drop constants and lower-order terms: 3n + 10 is O(n).',
+      'Space complexity measures extra memory in the same way.',
+      'Comparison-based sorting cannot beat O(n log n) in the worst case.',
+      'Amortized cost averages occasional expensive operations: appending to a dynamic array is amortized O(1).',
+      'Hash maps are O(1) on average but O(n) in the worst case with many collisions.',
+    ],
+    usedWhen: [
+      'Choosing a data structure or algorithm.',
+      'Explaining why something is slow as data grows.',
+      'Code reviews and technical interviews.',
+    ],
+    avoidWhen: [
+      'Optimizing code that is not on the hot path. Measure with a profiler first.',
+    ],
+    qa: [
+      { q: 'Is an O(n) algorithm always faster than an O(n^2) one?', a: 'No. Big-O describes growth for large n. For small inputs, constant factors and cache behavior can make the simpler quadratic algorithm faster.' },
+      { q: 'Why is a hash map lookup called O(1)?', a: 'On average the hash function sends a key straight to its bucket, so the cost does not depend on the number of entries. In the worst case, with many collisions, it degrades toward O(n).' },
+      { q: 'What is the difference between time and space complexity?', a: 'Time complexity counts operations as input grows. Space complexity counts extra memory used. Often you trade one for the other, for example caching results to save time.' },
+    ],
+    pitfalls: [
+      'Ignoring hidden costs such as string concatenation in a loop or a library call that is itself O(n).',
+      'Assuming best-case behavior when the worst case matters.',
+    ],
+  },
+  {
+    id: 'testing-pyramid',
+    name: 'Testing and the Test Pyramid',
+    area: 'Quality',
+    short: 'Unit, integration and end-to-end tests, and what to mock.',
+    summary: 'Automated tests give you the confidence to change code. The test pyramid suggests many fast unit tests, fewer integration tests and a small number of slow end-to-end tests.',
+    visuals: [
+      { type: 'layers', cap: 'The test pyramid, top is slowest and fewest', layers: [
+        { t: 'End-to-end tests', s: 'real browser or full system, few, slow, realistic' },
+        { t: 'Integration tests', s: 'modules with a real database or HTTP layer, some' },
+        { t: 'Unit tests', s: 'single function or class, many, fast, isolated' },
+      ] },
+    ],
+    ideas: [
+      'A good test is fast, deterministic, independent and tells you clearly what broke.',
+      'Test doubles replace dependencies: a stub returns canned data, a mock verifies calls, a fake is a lightweight working implementation.',
+      'TDD cycle: write a failing test, make it pass, then refactor.',
+      'Test behavior, not implementation details, so refactors do not break tests.',
+    ],
+    usedWhen: [
+      'Every feature and bug fix. Write a regression test for each bug.',
+      'Before refactoring risky code.',
+    ],
+    avoidWhen: [
+      'Chasing a coverage number for its own sake. Coverage shows which lines ran, not whether behavior is correct.',
+    ],
+    qa: [
+      { q: 'What should I mock?', a: 'Mock things at the edges that are slow, nondeterministic or external: network calls, clocks, random numbers, third-party services. Do not mock the code you are trying to test.' },
+      { q: 'What is a flaky test and how do I deal with it?', a: 'A test that sometimes passes and sometimes fails without code changes, often because of timing, shared state or external services. Make it deterministic, isolate state, or quarantine and fix it quickly because it erodes trust.' },
+      { q: 'Unit or integration test?', a: 'Unit tests for logic with many branches. Integration tests for code whose main risk is how pieces connect, such as queries against a real database.' },
+    ],
+    pitfalls: [
+      'Tests that depend on each other or on execution order.',
+      'Over-mocking until the test only verifies the mocks.',
+    ],
+  },
+  {
+    id: 'db-indexing',
+    name: 'Database Indexing',
+    area: 'Data',
+    short: 'B-tree indexes, composite indexes and reading query plans.',
+    summary: 'An index is a separate sorted data structure that lets the database find rows without scanning the whole table. It speeds up reads at the cost of extra storage and slower writes.',
+    visuals: [
+      { type: 'compare', cap: 'Finding one row among millions', left: { title: 'No index: full table scan', items: ['Reads every row', 'Cost grows linearly with table size', 'Fine for tiny tables'] }, right: { title: 'B-tree index', items: ['Walks root, branch, leaf', 'Cost grows logarithmically', 'A few page reads even for millions of rows'] } },
+      { type: 'layers', cap: 'B-tree lookup path', layers: [
+        { t: 'Root page', s: 'which branch holds the key range?' },
+        { t: 'Branch page', s: 'narrow to the right leaf' },
+        { t: 'Leaf page', s: 'key plus pointer to the row' },
+        { t: 'Table row', s: 'fetch the data' },
+      ] },
+    ],
+    ideas: [
+      'Most relational databases default to B-tree indexes. They support equality, ranges and sorting.',
+      'A composite index on (a, b, c) helps queries that filter on a, on a and b, or on a, b and c (leftmost prefix rule). It does not help a query that filters only on b.',
+      'A covering index contains every column the query needs, so the table is never touched.',
+      'Selective columns (many distinct values) benefit most. A boolean column rarely does.',
+      'Use EXPLAIN to see whether the planner uses your index.',
+    ],
+    usedWhen: [
+      'Columns used in WHERE, JOIN and ORDER BY on large tables.',
+      'Foreign key columns that are joined or filtered often.',
+      'Uniqueness must be enforced.',
+    ],
+    avoidWhen: [
+      'Small tables where a scan is already cheap.',
+      'Write-heavy tables where extra indexes slow every insert and update.',
+      'Low-selectivity columns.',
+    ],
+    qa: [
+      { q: 'When should I add an index?', a: 'When a real query is slow, the table is large, and the filter is selective. Confirm with EXPLAIN before and after rather than indexing every column.' },
+      { q: 'Why is my index not being used?', a: 'Common causes: a function wrapped around the column (WHERE lower(email) = ...), a type mismatch, a leading wildcard LIKE pattern, a composite index used out of order, or the planner judging a scan cheaper because the filter matches most rows.' },
+      { q: 'Do indexes slow down writes?', a: 'Yes. Every insert, update and delete must also maintain each affected index, and indexes use disk and memory.' },
+    ],
+    pitfalls: [
+      'Indexing every column.',
+      'Wrong column order in composite indexes.',
+      'Never reviewing unused indexes.',
+    ],
+  },
+  {
+    id: 'auth-sessions-jwt',
+    name: 'Authentication: Sessions, JWT and OAuth',
+    area: 'Security and identity',
+    short: 'Session cookies, JWTs, OAuth 2.0 and password storage.',
+    summary: 'Authentication proves who you are. Authorization decides what you may do. Web apps usually keep a user logged in with a server-side session or a signed token, and delegate login with OAuth 2.0 and OpenID Connect.',
+    visuals: [
+      { type: 'compare', cap: 'Where the login state lives', left: { title: 'Server session', items: ['Server stores session data, cookie holds a random session id', 'Easy to revoke instantly', 'Needs shared storage across servers'] }, right: { title: 'JWT', items: ['Signed token carries claims, verified without a lookup', 'Scales without shared session storage', 'Hard to revoke before expiry, so keep it short-lived'] } },
+      { type: 'flow', cap: 'OAuth 2.0 authorization code flow with PKCE', steps: [
+        { t: 'User', s: 'clicks Log in' },
+        { t: 'Auth server', s: 'login and consent' },
+        { t: 'Redirect', s: 'back with a one-time code' },
+        { t: 'App', s: 'exchanges code plus verifier' },
+        { t: 'Tokens', s: 'access token, maybe refresh token' },
+        { t: 'API', s: 'called with the access token' },
+      ] },
+    ],
+    ideas: [
+      'Store passwords only as salted hashes made with a slow algorithm such as argon2, bcrypt or scrypt.',
+      'Session cookies should be HttpOnly (not readable by JavaScript), Secure (HTTPS only) and SameSite (limits cross-site sending).',
+      'A JWT is normally signed, not encrypted. Anyone can read the payload, so never put secrets in it. Always verify signature, algorithm and expiry.',
+      'OAuth 2.0 is for delegated authorization. OpenID Connect adds an ID token on top for authentication.',
+      'Use short-lived access tokens with refresh tokens, and rotate refresh tokens.',
+    ],
+    usedWhen: [
+      'Sessions: classic web apps where instant logout and revocation matter.',
+      'JWT: APIs consumed by several services or mobile clients.',
+      'OAuth and OIDC: sign in with a third-party identity provider.',
+    ],
+    avoidWhen: [
+      'Rolling your own crypto or auth protocol. Use a well-reviewed library or provider.',
+    ],
+    qa: [
+      { q: 'JWT or sessions?', a: 'Sessions are simpler and revocable. JWTs avoid a lookup per request and suit distributed APIs, but revocation is hard, so use short lifetimes. Many web apps are better served by plain sessions.' },
+      { q: 'Where should a browser store a token?', a: 'An HttpOnly, Secure, SameSite cookie keeps the token out of reach of injected scripts, which is generally safer than localStorage. Cookies then need CSRF protection.' },
+      { q: 'Is a JWT encrypted?', a: 'Usually not. A standard signed JWT is only base64url-encoded, so its contents are readable. The signature only proves it was not altered.' },
+      { q: 'Authentication vs authorization?', a: 'Authentication answers who are you. Authorization answers what are you allowed to do. They are separate checks and both must be enforced on the server.' },
+    ],
+    pitfalls: [
+      'Accepting tokens without checking the signing algorithm and expiry.',
+      'Putting long-lived tokens in localStorage.',
+      'Checking permissions only in the frontend.',
+    ],
+  },
+  {
+    id: 'caching',
+    name: 'Caching Strategies',
+    area: 'Performance and scale',
+    short: 'Cache layers, cache-aside, write policies, TTL and invalidation.',
+    summary: 'A cache stores the result of expensive work closer to where it is needed so repeated requests are fast and cheap. The hard parts are deciding what to cache and keeping it fresh.',
+    visuals: [
+      { type: 'flow', cap: 'Cache-aside read path', steps: [
+        { t: 'App', s: 'needs data for key K' },
+        { t: 'Cache', s: 'look up K' },
+        { t: 'Hit', s: 'return immediately' },
+        { t: 'Miss', s: 'read from database' },
+        { t: 'Populate', s: 'store in cache with a TTL' },
+      ] },
+      { type: 'layers', cap: 'Cache layers between user and data', layers: [
+        { t: 'Browser cache', s: 'Cache-Control, ETag' },
+        { t: 'CDN', s: 'edge copies of static and public content' },
+        { t: 'Application cache', s: 'Redis or Memcached' },
+        { t: 'Database buffer cache', s: 'hot pages in memory' },
+      ] },
+    ],
+    ideas: [
+      'Cache-aside: the app checks the cache first and fills it on a miss. It is the most common pattern.',
+      'Write-through writes cache and database together. Write-back writes the cache first and the database later, which is faster but risks losing data.',
+      'A TTL bounds how stale an entry can be. Explicit invalidation on writes keeps data fresher.',
+      'HTTP caching uses Cache-Control for lifetime and ETag or Last-Modified for revalidation.',
+    ],
+    usedWhen: [
+      'Read-heavy data that changes rarely.',
+      'Results of slow queries or remote calls.',
+      'Static assets and public pages.',
+    ],
+    avoidWhen: [
+      'Data that must always be strongly consistent.',
+      'Highly personalized or rarely repeated requests with a low hit rate.',
+    ],
+    qa: [
+      { q: 'What is a cache stampede and how do I prevent it?', a: 'When a hot key expires, many requests miss at once and all hit the database. Prevent it with a lock or single-flight so one request recomputes, randomized TTLs, or refreshing entries before they expire.' },
+      { q: 'Cache-aside or write-through?', a: 'Cache-aside is simpler and tolerates cache failure, but can serve stale data after a write. Write-through keeps the cache fresher at the cost of slower writes and caching data that may never be read.' },
+      { q: 'Why is cache invalidation called hard?', a: 'Because you must know every place a value is stored and every event that changes it. Missing one leaves stale data that is hard to notice and reproduce.' },
+    ],
+    pitfalls: [
+      'Caching without a TTL or invalidation plan.',
+      'Caching user-specific data under a shared key.',
+      'Treating the cache as the source of truth.',
+    ],
+  },
+  {
+    id: 'rendering-strategies',
+    name: 'Rendering: CSR, SSR, SSG and ISR',
+    area: 'Frontend architecture',
+    short: 'Where and when HTML is produced for a web page.',
+    summary: 'Rendering strategy decides whether HTML is built in the browser, on the server per request, or ahead of time. It affects first load speed, SEO, freshness and server cost.',
+    visuals: [
+      { type: 'compare', cap: 'Client-side vs server-side rendering', left: { title: 'CSR: browser builds the page', items: ['Server sends a small HTML shell plus JavaScript', 'Content appears after the JS runs and data loads', 'Great for app-like dashboards behind a login'] }, right: { title: 'SSR: server builds the page', items: ['Server sends ready HTML per request', 'Content visible sooner, better for crawlers', 'Hydration then makes it interactive'] } },
+      { type: 'layers', dir: 'none', cap: 'Pick by how often content changes', layers: [
+        { t: 'SSG', s: 'built once at deploy time, fastest, content changes rarely' },
+        { t: 'ISR', s: 'static pages regenerated in the background after a time window' },
+        { t: 'SSR', s: 'rendered on every request, always fresh, more server work' },
+        { t: 'CSR', s: 'rendered in the browser, best for private interactive apps' },
+      ] },
+    ],
+    ideas: [
+      'Hydration attaches event handlers to HTML that the server already rendered.',
+      'Streaming SSR sends parts of the page as they become ready.',
+      'Strategies can be mixed per route in modern frameworks.',
+      'Time to first byte, largest contentful paint and interactivity are the metrics that differ most.',
+    ],
+    usedWhen: [
+      'SSG: docs, blogs and marketing pages.',
+      'SSR: personalized or frequently changing pages that still need good SEO.',
+      'CSR: authenticated dashboards where SEO does not matter.',
+    ],
+    avoidWhen: [
+      'SSR on every request for content that never changes. A static page is cheaper and faster.',
+    ],
+    qa: [
+      { q: 'SSR or SSG?', a: 'SSG builds pages once, so it is fastest and cheapest, but content is stale until the next build or regeneration. SSR renders per request so it is always fresh, at the cost of server work and higher time to first byte.' },
+      { q: 'What is hydration?', a: 'The step where client JavaScript takes over server-rendered HTML by attaching event listeners and state, so the page becomes interactive without being rebuilt.' },
+      { q: 'Which is best for SEO?', a: 'Search engines can run JavaScript, but SSR and SSG deliver content in the first response, which is faster and more reliable to index.' },
+    ],
+    pitfalls: [
+      'Large JavaScript bundles that make hydration slow.',
+      'Mismatch between server and client HTML causing hydration errors.',
+    ],
+  },
+  {
+    id: 'web-security',
+    name: 'Web Security Essentials',
+    area: 'Security',
+    short: 'XSS, CSRF, injection, CORS and the OWASP Top 10.',
+    summary: 'Most web attacks exploit a few recurring mistakes: trusting user input, mixing data with code, and missing access checks. Learning the common attacks and their standard defenses prevents most real incidents.',
+    visuals: [
+      { type: 'compare', cap: 'Attack and its primary defense', left: { title: 'Attack', items: ['XSS: attacker script runs on your page', 'CSRF: browser is tricked into an authenticated request', 'SQL injection: input becomes part of the query', 'Broken access control: user reaches data that is not theirs'] }, right: { title: 'Primary defense', items: ['Output encoding, framework escaping, Content Security Policy', 'SameSite cookies and anti-CSRF tokens', 'Parameterized queries, never string concatenation', 'Server-side authorization check on every request'] } },
+    ],
+    ideas: [
+      'The OWASP Top 10 is a regularly updated awareness list of the most critical web risks, including broken access control, injection, cryptographic failures and security misconfiguration. Check the current edition.',
+      'Never trust client input. Validate on the server and encode on output.',
+      'Use HTTPS everywhere and add HSTS so browsers refuse plain HTTP.',
+      'Keep dependencies updated and scan them for known vulnerabilities.',
+      'Least privilege: give each user, service and key only the access it needs.',
+    ],
+    usedWhen: [
+      'Every feature that accepts input, renders user content or checks permissions.',
+      'Code reviews and release checklists.',
+    ],
+    qa: [
+      { q: 'What does CORS actually do?', a: 'CORS is a browser mechanism that lets a server opt in to cross-origin reads by other websites. It is not server-side authentication and it does not stop forged requests from being sent, so it does not replace CSRF protection.' },
+      { q: 'What is the difference between XSS and CSRF?', a: 'XSS runs attacker-controlled script inside your site, so it can act as the user. CSRF makes the victim browser send an authenticated request from another site, without running code on yours.' },
+      { q: 'Why do parameterized queries stop SQL injection?', a: 'The SQL text and the values are sent separately, so the database treats input purely as data and never as part of the command.' },
+      { q: 'Why is broken access control so common?', a: 'Because every endpoint needs its own check that the current user may touch that specific object. Hiding a button in the UI is not a check. Test by calling endpoints directly with another user ID.' },
+    ],
+    pitfalls: [
+      'Rendering user HTML without sanitizing.',
+      'Secrets committed to source control.',
+      'Verbose error messages that leak internals.',
+    ],
+  },
+  {
+    id: 'message-queues',
+    name: 'Message Queues and Event Streaming',
+    area: 'Distributed systems',
+    short: 'Asynchronous work, delivery guarantees, queues vs logs.',
+    summary: 'A message broker sits between producers and consumers so work can happen asynchronously. It absorbs bursts, decouples services and lets consumers scale independently.',
+    visuals: [
+      { type: 'flow', cap: 'Basic queue', steps: [
+        { t: 'Producer', s: 'web request creates a job' },
+        { t: 'Queue / broker', s: 'stores messages durably' },
+        { t: 'Consumer workers', s: 'process in parallel' },
+        { t: 'Ack', s: 'message removed when done' },
+      ] },
+      { type: 'fan', cap: 'Partitioned log (Kafka style)', top: { t: 'Topic: orders', s: 'split by key' }, items: [
+        { t: 'Partition 0', s: 'ordered log' },
+        { t: 'Partition 1', s: 'ordered log' },
+        { t: 'Partition 2', s: 'ordered log' },
+      ] },
+    ],
+    ideas: [
+      'Delivery guarantees: at-most-once may lose messages, at-least-once may duplicate them, exactly-once is hard and is usually approximated with idempotent consumers.',
+      'A dead-letter queue collects messages that keep failing so they can be inspected without blocking others.',
+      'In a partitioned log, order is guaranteed only within a partition. Use the same key to keep related events together.',
+      'Backpressure: when consumers fall behind, the queue grows. Monitor lag.',
+    ],
+    usedWhen: [
+      'Slow or unreliable work should not block a user request: emails, video processing, payments.',
+      'Traffic arrives in bursts.',
+      'Several services need to react to the same event.',
+    ],
+    avoidWhen: [
+      'You need an immediate answer to the caller. Use a direct call.',
+      'A small app where a queue adds more operational cost than value.',
+    ],
+    qa: [
+      { q: 'Why aim for at-least-once delivery with idempotent consumers?', a: 'Networks and consumers fail, so a broker retries until acknowledged, which can deliver a message twice. If processing the same message twice has no extra effect, you get correct results without needing true exactly-once delivery.' },
+      { q: 'Queue or log: when Kafka, when SQS or RabbitMQ?', a: 'Kafka-style logs retain events, allow replay and give high throughput with ordered partitions, which suits event streams. Task queues such as SQS and RabbitMQ are simpler for work distribution where each job is processed once and removed.' },
+      { q: 'What happens when a message keeps failing?', a: 'After a set number of retries with backoff, move it to a dead-letter queue, alert, and fix the cause before replaying it.' },
+    ],
+    pitfalls: [
+      'Non-idempotent consumers combined with retries.',
+      'Poison messages that block a partition.',
+      'Assuming global ordering.',
+    ],
+  },
+  {
+    id: 'concurrency',
+    name: 'Concurrency and Race Conditions',
+    area: 'Correctness',
+    short: 'Threads, locks, races, deadlocks and async I/O.',
+    summary: 'Concurrency means making progress on several tasks that overlap in time. Shared mutable state accessed without coordination leads to race conditions, which are hard to reproduce and debug.',
+    visuals: [
+      { type: 'flow', cap: 'Lost update: two threads increment a counter that starts at 5', steps: [
+        { t: 'Thread A reads', s: 'sees 5' },
+        { t: 'Thread B reads', s: 'also sees 5' },
+        { t: 'A writes 6', s: '5 + 1' },
+        { t: 'B writes 6', s: '5 + 1' },
+        { t: 'Result: 6', s: 'should be 7' },
+      ] },
+      { type: 'compare', cap: 'Concurrency vs parallelism', left: { title: 'Concurrency', items: ['Structuring work as overlapping tasks', 'Possible on a single core by interleaving', 'About dealing with many things at once'] }, right: { title: 'Parallelism', items: ['Executing tasks at the same instant', 'Requires multiple cores', 'About doing many things at once'] } },
+    ],
+    ideas: [
+      'Protect shared state with locks, atomic operations or by avoiding sharing (message passing, immutable data).',
+      'Deadlock needs four conditions: mutual exclusion, hold and wait, no preemption and circular wait. Break any one to prevent it.',
+      'CPU-bound work benefits from multiple threads or processes. I/O-bound work benefits from async I/O.',
+      'Database transactions and isolation levels protect against races at the data layer.',
+    ],
+    usedWhen: [
+      'Servers handling many requests at once.',
+      'Background processing and parallel computation.',
+    ],
+    avoidWhen: [
+      'Shared mutable state can be eliminated. The simplest concurrent design shares nothing.',
+    ],
+    qa: [
+      { q: 'How do I avoid deadlocks?', a: 'Acquire locks in a single global order, hold them for as short a time as possible, avoid nested locks, and use timeouts or try-lock so a thread can back off.' },
+      { q: 'Async or threads for I/O-bound work?', a: 'Async I/O can serve thousands of waiting connections with few threads, which scales well. Threads are simpler to reason about for a small number of tasks and are needed for CPU-bound parallelism.' },
+      { q: 'What is a race condition?', a: 'A bug where the result depends on the timing of operations on shared state. The lost update example shows it: both threads read the same old value.' },
+    ],
+    pitfalls: [
+      'Check-then-act without holding a lock.',
+      'Holding a lock while doing slow I/O.',
+      'Assuming a test that passes once proves there is no race.',
+    ],
+  },
+];
