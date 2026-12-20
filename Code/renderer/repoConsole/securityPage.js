@@ -141,6 +141,20 @@ function stackCard() {
   }
   const folders = profile.projectFolders && profile.projectFolders.length ? profile.projectFolders.join(', ') : '.';
   const pct = (value) => Math.round(value * 100) + '%';
+  const caps = profile.capabilities || {};
+  const capabilityLabels = [
+    ['browser', 'browser'],
+    ['frontend', 'frontend'],
+    ['backend', 'backend'],
+    ['electron', 'Electron'],
+    ['offline', 'offline'],
+    ['pwa', 'PWA'],
+    ['serviceWorker', 'service worker'],
+    ['cli', 'CLI'],
+    ['monorepo', 'monorepo'],
+  ]
+    .filter(([key]) => caps[key])
+    .map(([, label]) => label);
   return h(
     'div',
     { class: 'rc-card rc-sec-profile' },
@@ -148,6 +162,10 @@ function stackCard() {
     h(
       'div',
       { class: 'rc-sec-grid' },
+      stackGroup('App', [
+        ['Type', profile.appType || 'web'],
+        ['Capabilities', capabilityLabels.length ? capabilityLabels.join(', ') : 'HTTP only'],
+      ]),
       stackGroup('Frontend', [
         ['Framework', profile.frontend.framework],
         ['Language', profile.frontend.language],

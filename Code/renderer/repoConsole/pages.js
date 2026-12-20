@@ -548,6 +548,18 @@ function profileCard(profile) {
       h(
         'div',
         null,
+        h('h4', { text: 'App' }),
+        confRow('Type', profile.appType || 'web'),
+        confRow(
+          'Capabilities',
+          Object.keys(profile.capabilities || {})
+            .filter((key) => profile.capabilities[key] === true)
+            .join(', ') || 'HTTP only'
+        )
+      ),
+      h(
+        'div',
+        null,
         h('h4', { text: 'Frontend' }),
         confRow('Framework', profile.frontend.framework),
         confRow('Language', profile.frontend.language),

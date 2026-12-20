@@ -11,6 +11,25 @@ const TABS = [
 const STATUS_TEXT = { pass: 'Passed', fail: 'Failed', review: 'Review', skip: 'Not run' };
 const STEP_ICON = { pass: '\u2713', fail: '\u2715', review: '!', skip: '\u2013', wait: '\u25CB' };
 
+function stackText(r) {
+  const s = (r && r.stack) || {};
+  let text =
+    'Stack: ' +
+    (s.frontend || 'unknown') +
+    ' frontend, ' +
+    (s.backend || 'unknown') +
+    ' backend, ' +
+    (s.database || 'unknown') +
+    ' database, ' +
+    (s.auth || 'unknown') +
+    ' auth.';
+  if (s.appType && s.appType !== 'web') text += ' App type: ' + s.appType + '.';
+  if (s.electron) text += ' Electron app.';
+  if (s.offline) text += ' Offline/PWA app.';
+  text += ' Folders: ' + ((s.folders && s.folders.length ? s.folders : ['.']).join(', ')) + '.';
+  return text;
+}
+
 let ticker = null;
 let renderTimer = null;
 
@@ -326,11 +345,7 @@ function scoreCard(report) {
       tile(report.totals.passed, 'Checks passed', 'good'),
       tile(report.totals.skipped, 'Not run')
     ),
-    h(
-      'div',
-      { class: 'rc-where' },
-      'Stack: ' + report.stack.frontend + ' frontend, ' + report.stack.backend + ' backend, ' + report.stack.database + ' database, ' + report.stack.auth + ' auth. Folders: ' + report.stack.folders.join(', ') + '.'
-    ),
+    h('div', { class: 'rc-where', text: stackText(report) }),
     h('div', { class: 'rc-where', text: targetLine(report) }),
     savedLine(report),
     actionRow(report)
@@ -598,7 +613,7 @@ export function lastRunCard() {
 function fixPrompt(r) {
   const lines = [];
   lines.push('A security test of "' + r.repoName + '" found issues to fix.');
-  lines.push('Stack: ' + r.stack.frontend + ' frontend, ' + r.stack.backend + ' backend, ' + r.stack.database + ' database, ' + r.stack.auth + ' auth. Project folders: ' + r.stack.folders.join(', ') + '.');
+  lines.push('Stack: ' + stackText(r).replace(/^Stack: /, ''));
   lines.push('Fix them in the order below. Request the files you need before changing anything.', '');
   r.improvements.forEach((item, index) => {
     lines.push((index + 1) + '. [' + item.severity + '] ' + item.title + ' (' + item.count + ' finding' + (item.count === 1 ? '' : 's') + ')');
