@@ -1559,6 +1559,10 @@ const auditExtra2 = require('./auditExtra2');
 TESTS.push(...auditExtra2.createTests({ finding, outcome, skip, na, headerFix, hasAny }));
 
 const auditExtra = require('./auditExtra');
+const auditCrawl = require('./auditCrawl');
+
+TESTS.push(...auditCrawl.createTests({ finding, outcome, skip, na, headerFix, hasAny }));
+
 
 TESTS.push(...auditExtra.createTests({ finding, outcome, skip, na, headerFix, hasAny }));
 
@@ -1602,14 +1606,23 @@ function gradeFor(pct) {
 }
 
 function computeScore(tests) {
+  const gradeOrder = ['A', 'B', 'C', 'D', 'F'];
   const overall = newBucket();
-  const levels = { basic: newBucket(), medium: newBucket() };
+  const levels = { basic: newBucket(), medium: newBucket(), advanced: newBucket() };
   const categories = {};
+  let evaluatedWeight = 0;
+  let totalWeight = 0;
+
   for (const test of tests) {
     addToBucket(overall, test);
     if (levels[test.level]) addToBucket(levels[test.level], test);
     if (!categories[test.category]) categories[test.category] = newBucket();
     addToBucket(categories[test.category], test);
+    if (test.status !== 'na') {
+      const weight = WEIGHTS[test.severity] || 0;
+      totalWeight += weight;
+      if (test.status !== 'skip') evaluatedWeight += weight;
+    }
   }
 
   const levelOut = (name, previousOk) => {
@@ -1627,7 +1640,32 @@ function computeScore(tests) {
 
   const basic = levelOut('basic', true);
   const medium = levelOut('medium', basic.achieved === true);
+  const advanced = levelOut('advanced', medium.achieved === true);
   const pct = percent(overall);
+  const rawGrade = gradeFor(pct);
+
+  const coverage = totalWeight > 0 ? Math.round((evaluatedWeight / totalWeight) * 100) : null;
+  const failed = tests.filter((t) => t.status === 'fail');
+  const sevOf = (t) => t.effectiveSeverity || t.severity;
+  const notes = [];
+  let limit = null;
+  const worse = (current, next) => (current === null || gradeOrder.indexOf(next) > gradeOrder.indexOf(current) ? next : current);
+
+  if (failed.some((t) => sevOf(t) === 'critical')) {
+    limit = worse(limit, 'D');
+    notes.push('The grade is limited to D because a confirmed critical finding exists.');
+  }
+  if (failed.some((t) => sevOf(t) === 'high')) {
+    limit = worse(limit, 'C');
+    notes.push('The grade is limited to C because a confirmed high finding exists.');
+  }
+  if (coverage !== null && coverage < 60) {
+    limit = worse(limit, 'B');
+    notes.push('Only ' + coverage + '% of the check weight could run, so the grade is limited to B. Checks that need the running app are skipped when it does not answer.');
+  }
+
+  let grade = rawGrade;
+  if (rawGrade !== '-' && limit && gradeOrder.indexOf(rawGrade) < gradeOrder.indexOf(limit)) grade = limit;
 
   const byCategory = {};
   for (const name of Object.keys(categories)) {
@@ -1637,8 +1675,11 @@ function computeScore(tests) {
 
   return {
     overall: pct,
-    grade: gradeFor(pct),
-    levels: { basic, medium, advanced: { status: 'not-available' } },
+    grade,
+    rawGrade,
+    coverage,
+    notes,
+    levels: { basic, medium, advanced },
     byCategory,
   };
 }
@@ -1668,11 +1709,16 @@ function buildImprovements(tests, findings) {
 
 function buildNotCovered(ctx) {
   const list = [];
-  if (!ctx.net) list.push({ title: 'All live checks (headers, cookies, exposed files, CORS, error pages, XSS canary)', reason: ctx.netReason });
-  list.push({ title: 'SQL injection probes against live endpoints', reason: 'Planned for the database attack pack. The code check above only finds risky SQL text.' });
+  if (!ctx.net) {
+    list.push({ title: 'All live checks and the crawler (headers, cookies, exposed files, CORS, error pages, injection probes)', reason: ctx.netReason });
+  } else if (ctx.crawl && ctx.crawl.error) {
+    list.push({ title: 'Crawler checks (forms, scripts, API endpoints, injection probes)', reason: ctx.crawl.error });
+  }
+  list.push({ title: 'Pages and API calls behind a login', reason: 'The crawler is not logged in, so it only sees public pages. Test accounts are not configured yet.' });
+  list.push({ title: 'Blind and time-based SQL injection', reason: 'The crawler only sends GET probes and looks for database error text. Blind attacks need write access and are planned for safe mode.' });
   list.push({ title: 'Login rate limits, JWT tampering, session handling and IDOR', reason: 'Planned for the auth pack. It also needs test accounts, which are not configured yet.' });
   list.push({ title: 'Stored XSS and data-flow tracing from inputs to HTML sinks', reason: 'The sink check lists risky places but does not prove that user input reaches them.' });
-  list.push({ title: 'Advanced level (bypasses, timing and race attacks)', reason: 'Planned for a later phase.' });
+  list.push({ title: 'Race conditions and bypass attacks', reason: 'Planned for a later phase and only in safe mode.' });
   return list;
 }
 
@@ -1733,6 +1779,7 @@ async function runAudit(options) {
     deps: readDeps(o.repoPath),
     net: null,
     netReason: '',
+    crawl: null,
     say,
   };
 
@@ -1746,7 +1793,14 @@ async function runAudit(options) {
   if (!ctx.net) say('Live checks will not run: ' + ctx.netReason);
   else say('All live checks are read-only GET requests (cap ' + MAX_REQUESTS + ').');
 
+  if (ctx.net) {
+    emit({ type: 'stage', text: 'Crawling the running app', at: Date.now() });
+    ctx.crawl = await auditCrawl.crawlTarget(ctx, { extraOrigins: o.extraOrigins || [] });
+    if (ctx.crawl.error) say('The crawler could not run: ' + ctx.crawl.error);
+  }
+
   emit({ type: 'stage', text: 'Running checks', at: Date.now() });
+  const testsStarted = Date.now();
   const tests = [];
   const findings = [];
 
@@ -1756,7 +1810,7 @@ async function runAudit(options) {
     emit({ type: 'test-start', id: def.id, title: def.title, kind: def.kind, index: index + 1, total: TESTS.length, at: t0 });
 
     let res;
-    if (t0 - started > TOTAL_TIME_MS) {
+    if (t0 - testsStarted > TOTAL_TIME_MS) {
       res = skip('The time limit for this run was reached.');
     } else if (def.kind === 'dynamic' && !ctx.net) {
       res = skip(ctx.netReason);
@@ -1861,6 +1915,8 @@ async function runAudit(options) {
     improvements: buildImprovements(tests, findings),
     notCovered: buildNotCovered(ctx),
     assumptions,
+    crawl: auditCrawl.summarize(ctx.crawl),
+    launch: o.launch || null,
     output,
   };
 }

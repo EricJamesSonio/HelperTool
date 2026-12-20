@@ -24,12 +24,19 @@ function build(r) {
   out.push('# Security test report - ' + r.repoName, '');
   out.push('- Date: ' + new Date(r.finishedAt || r.startedAt).toISOString());
   out.push('- Score: ' + (s.overall === null ? 'n/a' : s.overall + '% (grade ' + s.grade + ')'));
+  if (s.coverage !== undefined && s.coverage !== null) out.push('- Coverage: ' + s.coverage + '% of the check weight could run');
   out.push('- Target: ' + targetText(r.target));
   out.push('- Stack: ' + r.stack.frontend + ' frontend, ' + r.stack.backend + ' backend, ' + r.stack.database + ' database, ' + r.stack.auth + ' auth');
   out.push('- Folders: ' + r.stack.folders.join(', '));
   out.push('- Duration: ' + (r.durationMs / 1000).toFixed(1) + ' s');
   if (r.savedFile) out.push('- Saved as: ' + r.savedFile);
   out.push('', r.headline, '');
+
+  if (s.notes && s.notes.length) {
+    out.push('## Score notes', '');
+    for (const note of s.notes) out.push('- ' + note);
+    out.push('');
+  }
 
   out.push('## Levels', '');
   out.push('- Basic: ' + levelText(s.levels.basic));
@@ -40,6 +47,29 @@ function build(r) {
   if (r.assumptions && r.assumptions.length) {
     out.push('## Assumptions', '');
     for (const item of r.assumptions) out.push('- ' + item);
+    out.push('');
+  }
+
+  if (r.launch || r.crawl) {
+    out.push('## App start and crawl', '');
+    const started = r.launch && Array.isArray(r.launch.started) ? r.launch.started : [];
+    if (started.length) {
+      for (const item of started) {
+        out.push('- Started "' + item.command + '" in ' + item.label + (item.url ? ' (answering at ' + item.url + ')' : ' (did not answer)'));
+      }
+    } else {
+      out.push('- Nothing had to be started.');
+    }
+    const c = r.crawl;
+    if (c && c.error) {
+      out.push('- Crawler did not run: ' + c.error);
+    } else if (c) {
+      out.push(
+        '- Crawled ' + c.counts.pages + ' pages, ' + c.counts.forms + ' forms, ' + c.counts.endpoints + ' API endpoints (' + c.counts.publicEndpoints + ' answered without login), ' + c.requests + ' requests in ' + (c.durationMs / 1000).toFixed(1) + ' s' + (c.truncated ? ' (budget reached)' : '')
+      );
+      if (c.spa) out.push('- The app is a single-page app, so unknown paths return the app shell.');
+      for (const e of c.endpoints) out.push('  - API ' + e.status + (e.protected ? ' (protected)' : e.json ? ' (open JSON)' : '') + ' ' + e.url);
+    }
     out.push('');
   }
 
@@ -74,7 +104,7 @@ function build(r) {
   out.push('');
 
   out.push('## Not covered by this run', '');
-  for (const item of r.notCovered) out.push('- ' + item.title + ': ' + item.reason);
+  for (const item of r.notCovered) out.push('- ' + item.title + ': ' + (item.reason || item.why || ''));
   out.push('');
 
   return out.join('\n');
