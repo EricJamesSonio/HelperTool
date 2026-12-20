@@ -176,10 +176,10 @@ function stackCard() {
 function targetStatus(shown, candidates) {
   if (!shown) return null;
   const match = candidates.find((c) => sameUrl(c.url, shown));
-  if (!match) return h('span', { class: 'rc-sec-dot unknown', text: 'Not checked yet. Start your app before running.' });
-  if (!match.local) return h('span', { class: 'rc-sec-dot unknown', text: 'Not a local address, so it was not probed.' });
-  if (match.reachable) return h('span', { class: 'rc-sec-dot up', text: 'Answering now' });
-  return h('span', { class: 'rc-sec-dot down', text: 'Not answering. Start your app before running.' });
+  if (!match) return h('span', { class: 'rc-sec-dot unknown', text: 'Not checked yet. It is checked when you run the test.' });
+  if (!match.local) return h('span', { class: 'rc-sec-dot unknown', text: 'Not a local address, so it was not probed and will not be started.' });
+  if (match.reachable) return h('span', { class: 'rc-sec-dot up', text: 'Answering now. It will not be restarted.' });
+  return h('span', { class: 'rc-sec-dot down', text: 'Not answering. It is started automatically when you run the test.' });
 }
 
 function suggestionChip(candidate) {
@@ -309,9 +309,13 @@ function runCard() {
   const target = effectiveTarget();
   let hint;
   if (target) {
-    hint = 'Runs code checks plus live read-only checks against ' + target.url + (target.auto ? ' (auto-detected)' : '') + '. Start your app first.';
+    hint =
+      'Starts your app if it is not running, then crawls ' +
+      target.url +
+      (target.auto ? ' (auto-detected)' : '') +
+      ' and runs read-only checks and probes. Anything it starts is stopped afterwards.';
   } else {
-    hint = 'Runs code checks only. Add a target URL below to include the live checks.';
+    hint = 'Runs code checks. If a start script is found, the app is started and crawled automatically, then stopped.';
   }
   return h(
     'div',

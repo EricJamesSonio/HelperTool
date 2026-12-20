@@ -359,12 +359,77 @@ function improvementCard(item) {
   );
 }
 
+function crawlCard(report) {
+  const crawl = report.crawl;
+  const launch = report.launch;
+  if (!crawl && !launch) return null;
+  const nodes = [h('h3', { text: 'App start and crawl' })];
+
+  const started = launch && Array.isArray(launch.started) ? launch.started : [];
+  if (started.length) {
+    nodes.push(
+      h(
+        'ul',
+        null,
+        started.map((item) =>
+          h('li', null, h('b', { text: item.label }), ' ran ' + item.command + (item.url ? ' and answered at ' + item.url : ' but did not answer'))
+        )
+      )
+    );
+    nodes.push(h('div', { class: 'rc-where', text: 'These processes were stopped when the test finished.' }));
+  } else if (launch) {
+    nodes.push(h('div', { class: 'rc-where', text: 'Nothing had to be started.' }));
+  }
+
+  if (launch && launch.failures && launch.failures.length) {
+    nodes.push(h('div', { class: 'rc-warn' }, h('ul', null, launch.failures.map((text) => h('li', { text })))));
+  }
+
+  if (crawl && crawl.error) {
+    nodes.push(h('div', { class: 'rc-warn red', text: 'The crawler did not run: ' + crawl.error }));
+  } else if (crawl) {
+    const c = crawl.counts;
+    nodes.push(
+      h(
+        'div',
+        { class: 'rc-sec-tiles' },
+        tile(c.pages, 'Pages'),
+        tile(c.forms, 'Forms'),
+        tile(c.endpoints, 'API endpoints'),
+        tile(c.publicEndpoints, 'Open without login', c.publicEndpoints ? 'bad' : ''),
+        tile(c.params, 'Parameters probed'),
+        tile(crawl.requests, 'Requests')
+      )
+    );
+    if (crawl.spa) nodes.push(h('div', { class: 'rc-where', text: 'This is a single-page app, so most pages are drawn by JavaScript. API calls were found by reading its scripts.' }));
+    if (crawl.truncated) nodes.push(h('div', { class: 'rc-where', text: 'The crawl budget was reached, so some pages may not have been visited.' }));
+    const lines = crawl.pages
+      .map((p) => p.status + '  ' + p.url + (p.title ? '  (' + p.title + ')' : ''))
+      .concat(crawl.endpoints.map((e) => 'API ' + e.status + (e.protected ? ' protected' : e.json ? ' open json' : '') + '  ' + e.url));
+    if (lines.length) {
+      nodes.push(
+        h(
+          'details',
+          { class: 'rc-more' },
+          h('summary', { text: 'Pages and API endpoints found' }),
+          h('div', { class: 'rc-more-body' }, h('pre', { class: 'rc-sec-pre', text: lines.join('\n') }))
+        )
+      );
+    }
+  }
+  return h('div', { class: 'rc-card rc-sec-item' }, nodes);
+}
+
 function summaryTab(report) {
   const top = report.improvements.slice(0, 5);
+  const notes = report.score.notes || [];
+  const cards = crawlCard(report);
   return h(
     'div',
     null,
+    notes.length ? h('div', { class: 'rc-warn' }, h('ul', null, notes.map((n) => h('li', { text: n })))) : null,
     report.assumptions.length ? h('div', { class: 'rc-warn' }, h('ul', null, report.assumptions.map((a) => h('li', { text: a })))) : null,
+    cards,
     h('h4', { text: 'Fix these first' }),
     top.length
       ? top.map(improvementCard)
