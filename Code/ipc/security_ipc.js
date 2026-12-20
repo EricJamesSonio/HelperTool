@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const running = new Set();
+const active = new Set();
 
 const loaded = {};
 
@@ -19,6 +20,7 @@ const reportFile = () => lazy('reportFile', '../services/security/reportFile');
 const markdownReport = () => lazy('markdownReport', '../services/security/markdownReport');
 const targetGuard = () => lazy('targetGuard', '../services/security/targetGuard');
 const targetDetector = () => lazy('targetDetector', '../services/security/targetDetector');
+const appLauncher = () => lazy('appLauncher', '../services/security/appLauncher');
 const consoleDb = () => lazy('consoleDb', '../database/consoleDb');
 
 let storeDir = '';
@@ -52,40 +54,75 @@ function sendProgress(getMainWindow, repoPath, data) {
   }
 }
 
-async function resolveTarget(repoPath, profile, settings, send) {
+function resolveTarget(settings, detected, launch, send) {
   const saved = String(settings.targetUrl || '').trim();
   if (saved) return { settings, source: 'saved', assumptions: [] };
 
-  send({ type: 'stage', text: 'No target saved: looking for the app URL in env files, package scripts and config' });
+  const best = detected && detected.best ? detected.best : null;
+  const url = launch.target || (best ? best.url : '');
+  if (!url) {
+    send({ type: 'log', text: 'No local app URL could be detected.' });
+    return { settings, source: 'none', assumptions: [] };
+  }
+
+  const fromLaunch = !!launch.target && (!best || launch.target !== best.url);
+  const origin = fromLaunch ? 'the output of the app that was started' : best && best.sources[0] ? best.sources[0] : 'the project files';
+  send({ type: 'log', text: 'Auto-detected target ' + url + ' (' + origin + ')' });
+  const confident = !detected || detected.confident || !!launch.target;
+  const note =
+    'The target URL ' +
+    url +
+    ' was auto-detected from ' +
+    origin +
+    '.' +
+    (confident ? '' : ' Other URLs were also found, so check that this is your app and change it in the Target box if it is wrong.');
+  return { settings: Object.assign({}, settings, { targetUrl: url }), source: 'auto', assumptions: [note] };
+}
+
+async function localOrigins(repoPath, profile, targetUrl) {
+  let base;
+  try {
+    base = new URL(targetUrl);
+  } catch (e) {
+    return [];
+  }
+  if (!targetGuard().check(targetUrl, []).allowed) return [];
   let found = null;
   try {
     found = await targetDetector().detect(repoPath, profile);
   } catch (e) {
     found = null;
   }
-  if (!found || !found.best) {
-    send({ type: 'log', text: 'No local app URL could be detected.' });
-    return { settings, source: 'none', assumptions: [] };
+  if (!found) return [];
+  const origins = [];
+  for (const candidate of found.candidates) {
+    if (!candidate.local || !candidate.reachable) continue;
+    try {
+      const origin = new URL(candidate.url).origin;
+      if (origin !== base.origin && origins.indexOf(origin) === -1) origins.push(origin);
+    } catch (e) {
+      /* skip an unreadable candidate */
+    }
   }
+  return origins;
+}
 
-  const best = found.best;
-  const origin = best.sources[0] || 'the project files';
-  send({
-    type: 'log',
-    text: 'Auto-detected target ' + best.url + ' (' + origin + (best.reachable ? ', answering now' : ', not answering yet') + ')',
-  });
-  const note =
-    'The target URL ' +
-    best.url +
-    ' was auto-detected from ' +
-    origin +
-    '.' +
-    (found.confident ? '' : ' Other URLs were also found, so check that this is your app and change it in the Target box if it is wrong.');
-  return { settings: Object.assign({}, settings, { targetUrl: best.url }), source: 'auto', assumptions: [note] };
+function launchSummary(launch) {
+  return { started: launch.started, failures: launch.failures, notes: launch.notes };
 }
 
 function register({ app, config, getMainWindow }) {
   storeDir = path.join(app.getPath('userData'), 'repo-console');
+
+  app.on('before-quit', () => {
+    for (const launch of active) {
+      try {
+        launch.stop();
+      } catch (e) {
+        /* the process may already be gone */
+      }
+    }
+  });
 
   function knownRepo(repoPath) {
     if (typeof repoPath !== 'string' || !repoPath) throw httpError(400, 'No repository selected.');
@@ -183,6 +220,7 @@ function register({ app, config, getMainWindow }) {
     if (running.has(repoPath)) throw httpError(409, 'A security test is already running for this repository.');
     running.add(repoPath);
     const send = (data) => sendProgress(getMainWindow, repoPath, Object.assign({ at: Date.now() }, data));
+    let launch = null;
     try {
       const settings = consoleDb().getSecuritySettings(repoPath) || defaultSettings();
       send({ type: 'stage', text: 'Detecting the project stack' });
@@ -193,13 +231,34 @@ function register({ app, config, getMainWindow }) {
         /* history db is optional */
       }
 
-      const resolved = await resolveTarget(repoPath, profile, settings, send);
+      send({ type: 'stage', text: 'Checking what is already running' });
+      let detected = null;
+      try {
+        detected = await targetDetector().detect(repoPath, profile);
+      } catch (e) {
+        detected = null;
+      }
+
+      launch = await appLauncher().ensureRunning({
+        repoPath,
+        detected,
+        savedUrl: String(settings.targetUrl || '').trim(),
+        send,
+      });
+      active.add(launch);
+
+      const resolved = resolveTarget(settings, detected, launch, send);
+      const targetUrl = resolved.settings.targetUrl || '';
+      const extraOrigins = targetUrl ? await localOrigins(repoPath, profile, targetUrl) : [];
+
       const report = await audit().runAudit({
         repoPath,
         profile,
         settings: resolved.settings,
         targetSource: resolved.source,
-        extraAssumptions: resolved.assumptions,
+        extraAssumptions: resolved.assumptions.concat(launch.notes, launch.failures),
+        extraOrigins,
+        launch: launchSummary(launch),
         onProgress: send,
       });
 
@@ -230,6 +289,15 @@ function register({ app, config, getMainWindow }) {
       }
       return { report, history, profile };
     } finally {
+      if (launch) {
+        send({ type: 'stage', text: launch.started.length ? 'Stopping the app that was started' : 'Finishing' });
+        try {
+          await launch.stop();
+        } catch (e) {
+          /* the process may already be gone */
+        }
+        active.delete(launch);
+      }
       running.delete(repoPath);
     }
   });
