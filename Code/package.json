@@ -8,8 +8,9 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.mjs",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win",
+    "build": "npm run build:security-crawler && electron-builder",
+    "build:win": "npm run build:security-crawler && electron-builder --win",
+    "build:security-crawler": "node scripts/build-security-crawler.mjs",
     "build:dbgraph": "esbuild renderer/databaseInspector/graph.jsx --bundle --outfile=renderer/databaseInspector/graph-bundle.js --format=esm",
     "build:codebasegraph": "esbuild renderer/codebaseMap/codebaseMapGraph.jsx --bundle --outfile=renderer/codebaseMap/codebaseMap-graph-bundle.js --format=esm",
     "build:css": "node scripts/build-css.mjs",
@@ -23,10 +24,13 @@
       "output": "dist"
     },
     "files": [
-      "**/*"
+      "**/*",
+      "!security-crawler/dist/**",
+      "!security-crawler/build/**"
     ],
     "asarUnpack": [
       "grammars/**",
+      "security-crawler/engine/**",
       "node_modules/node-pty/**",
       "node_modules/web-tree-sitter/**",
       "node_modules/sql.js/**",
@@ -37,6 +41,13 @@
       {
         "from": "../.Resources/Rules",
         "to": ".Resources/Rules",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "security-crawler/dist/security-crawler",
+        "to": "security-crawler",
         "filter": [
           "**/*"
         ]
