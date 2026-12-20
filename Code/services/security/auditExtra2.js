@@ -239,7 +239,7 @@ function createTests(h) {
         for (const item of codeLines(ctx)) {
           const line = item.line;
           if (!FETCH_CALL_RE.test(line)) continue;
-          const guarded = SSRF_GUARD_RE.test(windowText(item.file, item.index - 6, item.index + 2));
+          const guarded = SSRF_GUARD_RE.test(windowText(item.file, item.index - 8, item.index + 4));
           if (guarded) continue;
           if (REQ_INPUT_RE.test(line)) {
             findings.push(

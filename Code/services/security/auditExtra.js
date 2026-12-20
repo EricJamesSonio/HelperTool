@@ -2,6 +2,7 @@
 
 const TOOL_PATH_RE = /(?:^|\/)services\/security\//;
 const COMMENT_RE = /^(?:\/\/|\*|\/\*|#|<!--)/;
+const JS_SOURCE_RE = /\.(?:[cm]?js|jsx|tsx?)$/i;
 const EVIL_HOST = 'evil.example';
 const JWT_LIBS = ['jsonwebtoken', 'jose', '@nestjs/jwt', 'jwt-simple', 'njwt', 'fast-jwt', 'express-jwt', '@fastify/jwt'];
 const SESSION_NAME_RE = /sess|token|auth|jwt|sid/i;
@@ -250,7 +251,7 @@ function createTests(h) {
         for (const item of codeLines(ctx)) {
           const line = item.line;
           if (COOKIE_CALL_RE.test(line) && !COOKIE_DEF_RE.test(line)) {
-            const win = windowText(item.file, item.index, item.index + 6);
+            const win = windowText(item.file, item.index, item.index + 12);
             const missing = COOKIE_FLAGS.filter((f) => !f.re.test(win)).map((f) => f.name);
             if (missing.length) {
               findings.push(
@@ -264,7 +265,7 @@ function createTests(h) {
               );
             }
           }
-          if (SAMESITE_NONE_RE.test(line) && !/\bsecure\s*:\s*true/.test(windowText(item.file, item.index - 4, item.index + 4))) {
+          if (SAMESITE_NONE_RE.test(line) && !/\bsecure\s*:\s*true/.test(windowText(item.file, item.index - 6, item.index + 6))) {
             findings.push(
               at(item, {
                 severity: 'medium',
@@ -274,7 +275,7 @@ function createTests(h) {
               })
             );
           }
-          if (SECURE_FALSE_RE.test(line) && /cookie|session/i.test(windowText(item.file, item.index - 3, item.index + 3))) {
+          if (SECURE_FALSE_RE.test(line) && /cookie|session/i.test(windowText(item.file, item.index - 6, item.index + 6))) {
             findings.push(
               at(item, {
                 severity: 'medium',
@@ -321,6 +322,7 @@ function createTests(h) {
       run: async (ctx) => {
         const findings = [];
         for (const item of codeLines(ctx)) {
+          if (!JS_SOURCE_RE.test(item.file.rel)) continue;
           if (!hasChildProcess(item.file)) continue;
           const line = item.line;
           const arg = execArg(line);
@@ -379,7 +381,7 @@ function createTests(h) {
         const findings = [];
         for (const item of codeLines(ctx)) {
           const line = item.line;
-          if (PATH_GUARD_RE.test(line)) continue;
+          if (PATH_GUARD_RE.test(windowText(item.file, item.index - 3, item.index + 3))) continue;
           if (FS_REQ_RE.test(line) || SEND_REQ_RE.test(line)) {
             findings.push(
               at(item, {

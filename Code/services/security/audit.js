@@ -888,6 +888,27 @@ function makeClient(baseUrl, say) {
   return { request };
 }
 
+async function fetchRootResponse(client, url) {
+  let current = new URL('/', url);
+  let res = await client.request(current.href);
+  let hops = 0;
+  while (res && [301, 302, 303, 307, 308].includes(res.status) && hops < 3) {
+    const location = res.headers.get('location');
+    if (!location) break;
+    let next;
+    try {
+      next = new URL(location, current);
+    } catch (e) {
+      break;
+    }
+    if (next.origin !== current.origin) break;
+    current = next;
+    res = await client.request(current.href);
+    hops += 1;
+  }
+  return { res, url: current.href };
+}
+
 async function setupNet(ctx, settings) {
   const url = settings && settings.targetUrl ? String(settings.targetUrl).trim() : '';
   if (!url) {
@@ -901,9 +922,9 @@ async function setupNet(ctx, settings) {
   }
   const client = makeClient(url, ctx.say);
   try {
-    const root = await client.request('/');
-    ctx.net = { client, base: new URL(url), root };
-    ctx.say('Target reachable: ' + url + ' answered ' + root.status);
+    const rootInfo = await fetchRootResponse(client, url);
+    ctx.net = { client, base: new URL(url), root: rootInfo.res, finalUrl: rootInfo.url };
+    ctx.say('Target reachable: ' + url + ' answered ' + rootInfo.res.status + (rootInfo.url !== new URL(url).href ? ' after redirect to ' + rootInfo.url : ''));
   } catch (e) {
     const reason = e && e.cause && e.cause.code ? e.cause.code : e.message;
     ctx.netReason = 'Could not reach ' + url + ' (' + reason + '). Start the app and run the test again.';
@@ -1146,7 +1167,7 @@ const TESTS = [
     run: async (ctx) => {
       const mechanism = ctx.profile.auth.mechanism;
       if (!['jwt', 'session-cookie', 'session-or-jwt-cookie'].includes(mechanism)) {
-        return skip('Not applicable: no self-managed login was detected (third-party provider or none).');
+        return na('Not applicable: no self-managed login was detected (third-party provider or none).');
       }
       const weak = hitsToFindings(scanCorpus(ctx, WEAK_HASH_RULES));
       if (weak.length) return outcome(weak);
@@ -1177,7 +1198,7 @@ const TESTS = [
     fixTitle: 'Add helmet, rate limiting and input validation to the server',
     run: async (ctx) => {
       const servers = ctx.deps.byRoot.filter((r) => hasAny(r.deps, ['express', 'fastify', 'koa', '@nestjs/core']));
-      if (!servers.length) return skip('Not applicable: no express, fastify, koa or NestJS server was found.');
+      if (!servers.length) return na('Not applicable: no express, fastify, koa or NestJS server was found.');
       const findings = [];
       for (const server of servers) {
         if (!hasAny(server.deps, ['helmet', '@fastify/helmet', 'koa-helmet'])) {
@@ -1230,7 +1251,7 @@ const TESTS = [
     why: 'An API without authentication exposes its data and actions to anyone who can reach it.',
     fixTitle: 'Confirm the API is protected by authentication',
     run: async (ctx) => {
-      if (ctx.profile.backend.framework === 'unknown') return skip('Not applicable: no backend framework was detected.');
+      if (ctx.profile.backend.framework === 'unknown') return na('Not applicable: no backend framework was detected.');
       if (ctx.profile.auth.mechanism !== 'none-found') return outcome([]);
       return outcome([
         finding({
@@ -1585,6 +1606,8 @@ require('./auditTuning').apply(TESTS, {
   errorSignatures: ERROR_SIGNATURES,
   sensitiveRe: SENSITIVE_RE,
 });
+const auditExtra7 = require('./auditExtra7');
+TESTS.push(...auditExtra7.createTests({ finding, outcome, skip, na, headerFix, hasAny }));
 function addToBucket(bucket, test) {
   if (test.status === 'skip' || test.status === 'na') {
     if (test.status === 'na') bucket.na += 1;
@@ -1727,7 +1750,15 @@ function buildImprovements(tests, findings) {
 function buildNotCovered(ctx) {
   const list = [];
   if (!ctx.net) {
-    list.push({ title: 'All live checks and the crawler (headers, cookies, exposed files, CORS, error pages, injection probes)', reason: ctx.netReason });
+    const caps = ctx.profile && ctx.profile.capabilities;
+    if (caps && caps.httpRequired === false) {
+      list.push({
+        title: 'Live HTTP checks and the crawler (headers, cookies, exposed files, CORS, error pages, injection probes)',
+        reason: 'Not applicable to the detected ' + (ctx.profile.appType || 'non-HTTP') + ' app. Live checks were excluded from the score.',
+      });
+    } else {
+      list.push({ title: 'All live checks and the crawler (headers, cookies, exposed files, CORS, error pages, injection probes)', reason: ctx.netReason });
+    }
   } else if (ctx.crawl && ctx.crawl.error) {
     list.push({ title: 'Crawler checks (forms, scripts, API endpoints, injection probes)', reason: ctx.crawl.error });
   }
@@ -1800,7 +1831,7 @@ async function runAudit(options) {
     say,
   };
 
-  const hasTarget = !!(o.settings && o.settings.targetUrl);
+  const hasTarget = !!(o.settings && o.settings.targetUrl && String(o.settings.targetUrl).trim());
   emit({
     type: 'stage',
     text: hasTarget ? 'Checking that the target answers' : 'No target URL: the live checks will be skipped',
@@ -1826,12 +1857,28 @@ async function runAudit(options) {
     const t0 = Date.now();
     emit({ type: 'test-start', id: def.id, title: def.title, kind: def.kind, index: index + 1, total: TESTS.length, at: t0 });
 
+    const profile = o.profile || {};
+    const caps = profile.capabilities || {};
     let res;
     if (t0 - testsStarted > TOTAL_TIME_MS) {
       res = skip('The time limit for this run was reached.');
-    } else if (def.kind === 'dynamic' && !ctx.net) {
-      res = skip(ctx.netReason);
-    } else {
+    } else if (typeof def.applies === 'function') {
+      let applies = true;
+      try {
+        applies = !!def.applies(profile, ctx);
+      } catch (e) {
+        applies = true;
+      }
+      if (!applies) res = na(def.notApplicableReason || 'Not applicable to the detected application type.');
+    }
+    if (!res && def.kind === 'dynamic' && !ctx.net) {
+      if (!hasTarget && caps.httpRequired === false) {
+        res = na('Not applicable: this ' + (profile.appType || 'non-HTTP') + ' app has no HTTP target to test. Live checks were excluded from the score.');
+      } else {
+        res = skip(ctx.netReason);
+      }
+    }
+    if (!res) {
       try {
         res = await def.run(ctx);
       } catch (e) {
@@ -1918,10 +1965,13 @@ async function runAudit(options) {
       note: ctx.net ? 'Live checks ran as read-only GET requests.' : ctx.netReason,
     },
     stack: {
+      appType: profile.appType || 'web',
       frontend: profile.frontend.framework,
       backend: profile.backend.framework,
       database: profile.database.dialect + (profile.database.layer !== 'unknown' ? ' / ' + profile.database.layer : ''),
       auth: profile.auth.mechanism + (profile.auth.library ? ' / ' + profile.auth.library : ''),
+      electron: !!(profile.electron && profile.electron.present),
+      offline: !!(profile.capabilities && profile.capabilities.offline),
       folders: profile.projectFolders || ['.'],
     },
     score,
