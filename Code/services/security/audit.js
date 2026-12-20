@@ -1568,6 +1568,23 @@ TESTS.push(...auditExtra.createTests({ finding, outcome, skip, na, headerFix, ha
 
 /* ---------- scoring ---------- */
 
+require('./auditTuning').apply(TESTS, {
+  finding,
+  outcome,
+  skip,
+  na,
+  headerFix,
+  hasAny,
+  git,
+  trackedFiles,
+  isIgnored,
+  killTree,
+  npmEnv,
+  classifyNpmFailure,
+  makeClient,
+  errorSignatures: ERROR_SIGNATURES,
+  sensitiveRe: SENSITIVE_RE,
+});
 function addToBucket(bucket, test) {
   if (test.status === 'skip' || test.status === 'na') {
     if (test.status === 'na') bucket.na += 1;
