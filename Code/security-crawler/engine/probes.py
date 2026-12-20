@@ -100,45 +100,63 @@ def probe_sqli(client, url, key, stats, found):
     stats["sqli"] += 1
     if res["error"]:
         return
+    baseline = None
+    baseline_sql = ""
     signature = first_match(patterns.SQL_ERRORS, res["body"])
-    if signature:
-        baseline = client.get(with_param(url, key, "1"))
-        if not first_match(patterns.SQL_ERRORS, baseline["body"]):
-            found.append(
-                {
-                    "kind": "sqli",
-                    "severity": "high",
-                    "confidence": "confirmed",
-                    "url": url,
-                    "param": key,
-                    "title": "Parameter \"%s\" triggers a %s error" % (key, signature),
-                    "detail": "A single quote in the parameter produced database error text, so the value reaches a query unescaped.",
-                    "evidence": label(url, key) + " with a single quote -> " + signature + " error text",
-                }
-            )
-            return
-    if res["status"] >= 500:
+    if not signature and res["status"] >= 500:
         leak = first_match(patterns.STACK_LEAKS, res["body"])
         if leak:
-            found.append(
-                {
-                    "kind": "error-leak",
-                    "severity": "medium",
-                    "confidence": "confirmed",
-                    "url": url,
-                    "param": key,
-                    "title": "Error response exposes internals (%s)" % leak,
-                    "detail": "A malformed value produced an error page that shows internal details.",
-                    "evidence": label(url, key) + " -> status %d with %s" % (res["status"], leak),
-                }
-            )
+            baseline = client.get(with_param(url, key, "1"))
+            baseline_leak = ""
+            if not baseline["error"]:
+                baseline_leak = first_match(patterns.STACK_LEAKS, baseline["body"])
+            if not baseline["error"] and not baseline_leak:
+                found.append(
+                    {
+                        "kind": "error-leak",
+                        "severity": "medium",
+                        "confidence": "confirmed",
+                        "url": url,
+                        "param": key,
+                        "title": "Error response exposes internals (%s)" % leak,
+                        "detail": "A malformed value produced an error page that shows internal details.",
+                        "evidence": label(url, key) + " -> status %d with %s" % (res["status"], leak),
+                    }
+                )
+        return
+    if signature:
+        if baseline is None:
+            baseline = client.get(with_param(url, key, "1"))
+        if not baseline["error"]:
+            baseline_sql = first_match(patterns.SQL_ERRORS, baseline["body"])
+            if not baseline_sql and baseline["body"] != res["body"]:
+                found.append(
+                    {
+                        "kind": "sqli",
+                        "severity": "high",
+                        "confidence": "confirmed",
+                        "url": url,
+                        "param": key,
+                        "title": "Parameter \"%s\" triggers a %s error" % (key, signature),
+                        "detail": "A single quote in the parameter produced database error text, so the value reaches a query unescaped.",
+                        "evidence": label(url, key) + " with a single quote -> " + signature + " error text",
+                    }
+                )
 
 
 def probe_traversal(client, url, key, stats, found):
+    baseline = client.get(with_param(url, key, "index"))
+    if baseline["error"]:
+        return
+    baseline_body = baseline["body"]
+    if any(rx.search(baseline_body) for rx in patterns.TRAVERSAL_SIGNATURES):
+        return
     for payload in patterns.TRAVERSAL_PAYLOADS:
         res = client.get(with_param(url, key, payload))
         stats["traversal"] += 1
-        if res["error"]:
+        if res["error"] or res["status"] != 200:
+            continue
+        if res["body"] == baseline_body:
             continue
         if any(rx.search(res["body"]) for rx in patterns.TRAVERSAL_SIGNATURES):
             found.append(
@@ -149,7 +167,7 @@ def probe_traversal(client, url, key, stats, found):
                     "url": url,
                     "param": key,
                     "title": "Parameter \"%s\" allows path traversal" % key,
-                    "detail": "A ../ value returned the content of a system file.",
+                    "detail": "A ../ payload changed the response to include the content of a system file.",
                     "evidence": label(url, key) + " with a ../ path -> system file content (content not stored)",
                 }
             )

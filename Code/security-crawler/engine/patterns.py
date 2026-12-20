@@ -28,6 +28,11 @@ SQL_ERRORS = [
     ("SQLite", re.compile(r"SQLITE_ERROR|sqlite3\.OperationalError|unrecognized token", re.I)),
     ("SQL Server", re.compile(r"Unclosed quotation mark|Incorrect syntax near", re.I)),
     ("Oracle", re.compile(r"ORA-\d{5}")),
+]
+
+# ORM validation errors such as Prisma's "Invalid `prisma..." or Mongo CastError
+# are often caused by ordinary malformed input (for example an invalid id), not SQL injection.
+ORM_ERRORS = [
     ("MongoDB", re.compile(r"MongoServerError|MongoError|CastError", re.I)),
     ("Prisma", re.compile(r"PrismaClientKnownRequestError|Invalid `prisma", re.I)),
 ]
@@ -41,7 +46,7 @@ STACK_LEAKS = [
 
 TRAVERSAL_SIGNATURES = [
     re.compile(r"root:[^:\n]*:0:0:"),
-    re.compile(r"\[(?:fonts|extensions)\]", re.I),
+    re.compile(r"(?m)^\[(?:fonts|extensions)\]\s*$", re.I),
 ]
 
 TRAVERSAL_PAYLOADS = [

@@ -215,9 +215,10 @@ def probe_endpoints(client, candidates, limits):
             res = client.get(target, headers={"Accept": "application/json"})
             if res["error"] or res["status"] in (0, 404, 405):
                 continue
-            if "html" in res["ctype"]:
-                continue
             status = res["status"]
+            protected = status in (401, 403) or 300 <= status < 400
+            if "html" in res["ctype"] and not protected:
+                continue
             found.append(
                 {
                     "url": target,
