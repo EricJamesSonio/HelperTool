@@ -14,6 +14,7 @@ import { getTicketsByProject, createTicket, updateTicket,
          updateTicketStatus, deleteTicket, TICKET_STATUSES,
          TICKET_PRIORITIES, STATUS_COLORS, PRIORITY_COLORS }      from './ticketManager.js';
 import { confirmDialog }                                          from '../utils/confirmDialog.js';
+import { showToast }                                             from '../codebaseManager.js';
 import { open, close as closePicker, isOpen, selectNext, selectPrev, confirmSelection, ensureTreeLoaded } from '../codeswampUI/filePicker.js';
 import { toggleItem, addKit, addItemToKit, removeKit,
          removeItem, updateItemDetails, getKitProgress,
@@ -194,30 +195,29 @@ async function _runBackup(kind) {
       await flushSave();
       const res = await window.electronAPI.workspaceExportBackup();
       if (!res || res.canceled) return;
-      if (!res.ok) { alert('Export failed: ' + (res.error || 'unknown error')); return; }
+      if (!res.ok) { showToast('Export failed: ' + (res.error || 'unknown error'), 'error', 5000); return; }
       const c = res.counts;
-      alert('Backup saved.\n\n' + c.projects + ' projects, ' + c.workers + ' workers, ' + c.tickets + ' tickets, '
-        + c.secrets + ' secrets, ' + c.notes + ' notes\n\n' + res.filePath);
+      showToast('Backup saved: ' + c.projects + ' projects, ' + c.workers + ' workers, ' + c.tickets + ' tickets, '
+        + c.secrets + ' secrets, ' + c.notes + ' notes', 'success', 4500);
       return;
     }
 
-    const ok = await confirmDialog('Import a backup file? Items are merged into what you have now. Items with the same id are replaced by the imported version.');
+    const ok = await confirmDialog('Import a backup file? New items are added, matching items are updated, and exact duplicates are skipped.');
     if (!ok) return;
     const res = await window.electronAPI.workspaceImportBackup();
     if (!res || res.canceled) return;
-    if (!res.ok) { alert('Import failed: ' + (res.error || 'unknown error')); return; }
+    if (!res.ok) { showToast('Import failed: ' + (res.error || 'unknown error'), 'error', 5000); return; }
     await loadAll();
     render();
-    const a = res.added;
-    let msg = 'Import finished.\n\nNew: ' + a.projects + ' projects, ' + a.workers + ' workers, ' + a.tickets + ' tickets, '
-      + a.secrets + ' secrets, ' + a.notes + ' notes';
-    if (res.passwordAdopted) msg += '\n\nThe Secret Holder password from the backup is now active.';
-    if (res.passwordKept) msg += '\n\nYou already had a Secret Holder password, so it was kept.';
-    msg += '\n\nIf the Secret Holder is open, lock and reopen it to see the imported items.';
-    alert(msg);
+    const summary = res.summary || {};
+    const total = (field) => Object.values(summary).reduce((n, s) => n + (s[field] || 0), 0);
+    let msg = 'Import done: ' + total('added') + ' added, ' + total('updated') + ' updated, ' + total('skipped') + ' skipped';
+    if (res.passwordAdopted) msg += ' · backup password adopted';
+    if (res.passwordKept) msg += ' · existing password kept';
+    showToast(msg, 'success', 5000);
   } catch (err) {
     console.error('[Workspace] backup failed:', err);
-    alert('Backup action failed: ' + err.message);
+    showToast('Backup action failed: ' + err.message, 'error', 5000);
   }
 }
 

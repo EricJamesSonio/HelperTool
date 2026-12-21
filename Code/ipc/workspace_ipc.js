@@ -76,24 +76,146 @@ function register({ app }) {
         return Array.isArray(value) ? value : [];
     }
 
-    function mergeById(existing, incoming) {
-        const map = new Map();
-        const noId = [];
+    function normalizeText(value) {
+        return typeof value === 'string' ? value.trim().toLowerCase() : '';
+    }
+
+    function normalizePath(value) {
+        return typeof value === 'string'
+            ? value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+            : '';
+    }
+
+    function stableStringify(value) {
+        if (value === null || typeof value !== 'object') return JSON.stringify(value);
+        if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+        return '{' + Object.keys(value).sort()
+            .map((key) => JSON.stringify(key) + ':' + stableStringify(value[key]))
+            .join(',') + '}';
+    }
+
+    function contentKey(item) {
+        if (!item || typeof item !== 'object') return '';
+        const copy = { ...item };
+        delete copy.id;
+        return stableStringify(copy);
+    }
+
+    const IDENTITY_KEYS = {
+        projects: (item) => {
+            const repo = normalizePath(item.repoPath);
+            if (repo) return ['repo:' + repo];
+            const title = normalizeText(item.title);
+            return title ? ['title:' + title] : [];
+        },
+        workers: (item) => {
+            const name = normalizeText(item.name);
+            return name ? ['name:' + name] : [];
+        },
+        tickets: (item) => {
+            const title = normalizeText(item.title);
+            return item.projectId && title ? ['ticket:' + item.projectId + ':' + title] : [];
+        },
+        globalLogs: () => [],
+        secrets: (item) => {
+            const name = normalizeText(item.name);
+            return name ? ['name:' + name] : [];
+        },
+        notes: () => [],
+    };
+
+    function mergeCollection(existing, incoming, kind) {
+        const identityKeys = IDENTITY_KEYS[kind] || (() => []);
+        const list = [];
+        const idIndex = new Map();
+        const keyIndex = new Map();
+        const contentIndex = new Map();
+        const stats = { added: 0, updated: 0, skipped: 0 };
+        let seq = 0;
+
+        const makeId = () => 'imported-' + Date.now() + '-' + (++seq);
+
+        function unindex(item, idx) {
+            if (!item) return;
+            if (item.id !== undefined && item.id !== null) {
+                const idKey = String(item.id);
+                if (idIndex.get(idKey) === idx) idIndex.delete(idKey);
+            }
+            identityKeys(item).forEach((key) => {
+                if (keyIndex.get(key) === idx) keyIndex.delete(key);
+            });
+            const ck = contentKey(item);
+            if (contentIndex.get(ck) === idx) contentIndex.delete(ck);
+        }
+
+        function index(item, idx) {
+            if (item.id !== undefined && item.id !== null) idIndex.set(String(item.id), idx);
+            identityKeys(item).forEach((key) => {
+                if (!keyIndex.has(key)) keyIndex.set(key, idx);
+            });
+            contentIndex.set(contentKey(item), idx);
+        }
+
+        function findByKey(item) {
+            if (item.id !== undefined && item.id !== null) {
+                const byId = idIndex.get(String(item.id));
+                if (byId !== undefined) return byId;
+            }
+            for (const key of identityKeys(item)) {
+                if (keyIndex.has(key)) return keyIndex.get(key);
+            }
+            return undefined;
+        }
+
+        function withId(item) {
+            if (item.id !== undefined && item.id !== null && item.id !== '') return item;
+            return { ...item, id: makeId() };
+        }
+
         existing.forEach((item) => {
-            if (!item || item.id === undefined || item.id === null) {
-                if (item) noId.push(item);
+            if (!item || typeof item !== 'object') return;
+            if (findByKey(item) !== undefined || contentIndex.has(contentKey(item))) return;
+            const entry = withId(item);
+            const idx = list.length;
+            list.push(entry);
+            index(entry, idx);
+        });
+
+        incoming.forEach((raw) => {
+            if (!raw || typeof raw !== 'object') return;
+            const idx = findByKey(raw);
+            if (idx !== undefined) {
+                const prev = list[idx];
+                if (contentKey(prev) === contentKey(raw)) {
+                    stats.skipped++;
+                    return;
+                }
+                const merged = { ...raw };
+                if (prev.id !== undefined && prev.id !== null && prev.id !== '') merged.id = prev.id;
+                const entry = withId(merged);
+                unindex(prev, idx);
+                list[idx] = entry;
+                index(entry, idx);
+                stats.updated++;
                 return;
             }
-            map.set(String(item.id), item);
+            if (contentIndex.has(contentKey(raw))) {
+                stats.skipped++;
+                return;
+            }
+            const entry = withId(raw);
+            const newIdx = list.length;
+            list.push(entry);
+            index(entry, newIdx);
+            stats.added++;
         });
-        let added = 0;
-        incoming.forEach((item) => {
-            if (!item || item.id === undefined || item.id === null) return;
-            const key = String(item.id);
-            if (!map.has(key)) added++;
-            map.set(key, item);
-        });
-        return { list: noId.concat(Array.from(map.values())), added };
+
+        return { list, ...stats };
+    }
+
+    function isValidSecret(item) {
+        return !!item && typeof item === 'object'
+            && typeof item.name === 'string' && typeof item.value === 'string';
     }
 
     function sortByTimestampDesc(list) {
@@ -144,21 +266,28 @@ function register({ app }) {
             const secretsFile = await readSecretsFile();
             const notes = await readNotesFile();
 
+            const cleanProjects = mergeCollection(asArray(workspace.projects), [], 'projects').list;
+            const cleanWorkers  = mergeCollection(asArray(workspace.workers), [], 'workers').list;
+            const cleanTickets  = mergeCollection(asArray(workspace.tickets), [], 'tickets').list;
+            const cleanLogs     = sortByTimestampDesc(mergeCollection(asArray(workspace.globalLogs), [], 'globalLogs').list);
+            const cleanSecrets  = mergeCollection(asArray(secretsFile.secrets).filter(isValidSecret), [], 'secrets').list;
+            const cleanNotes    = mergeCollection(notes, [], 'notes').list;
+
             const backup = {
                 app: BACKUP_APP_ID,
                 version: BACKUP_VERSION,
                 exportedAt: new Date().toISOString(),
                 workspace: {
-                    projects:   asArray(workspace.projects),
-                    workers:    asArray(workspace.workers),
-                    tickets:    asArray(workspace.tickets),
-                    globalLogs: asArray(workspace.globalLogs),
+                    projects:   cleanProjects,
+                    workers:    cleanWorkers,
+                    tickets:    cleanTickets,
+                    globalLogs: cleanLogs,
                 },
                 secrets: {
                     passwordHash: secretsFile.passwordHash || null,
-                    secrets:      asArray(secretsFile.secrets),
+                    secrets:      cleanSecrets,
                 },
-                notes,
+                notes: cleanNotes,
             };
 
             await fs.promises.writeFile(result.filePath, JSON.stringify(backup, null, 2), 'utf-8');
@@ -202,10 +331,10 @@ function register({ app }) {
 
             const incomingWs = backup.workspace || {};
             const currentWs = await readWorkspaceFile();
-            const projects = mergeById(asArray(currentWs.projects), asArray(incomingWs.projects));
-            const workers = mergeById(asArray(currentWs.workers), asArray(incomingWs.workers));
-            const tickets = mergeById(asArray(currentWs.tickets), asArray(incomingWs.tickets));
-            const logs = mergeById(asArray(currentWs.globalLogs), asArray(incomingWs.globalLogs));
+            const projects = mergeCollection(asArray(currentWs.projects), asArray(incomingWs.projects), 'projects');
+            const workers = mergeCollection(asArray(currentWs.workers), asArray(incomingWs.workers), 'workers');
+            const tickets = mergeCollection(asArray(currentWs.tickets), asArray(incomingWs.tickets), 'tickets');
+            const logs = mergeCollection(asArray(currentWs.globalLogs), asArray(incomingWs.globalLogs), 'globalLogs');
             await writeWorkspaceFile({
                 projects:   projects.list,
                 workers:    workers.list,
@@ -215,17 +344,13 @@ function register({ app }) {
 
             const incomingSecrets = backup.secrets || {};
             const currentSecrets = await readSecretsFile();
-            const secretList = asArray(currentSecrets.secrets);
-            let secretsAdded = 0;
-            asArray(incomingSecrets.secrets).forEach((s) => {
-                if (!s || typeof s.name !== 'string' || typeof s.value !== 'string') return;
-                const sameId = secretList.some((x) => x && x.id === s.id);
-                const sameContent = secretList.some((x) => x && x.name === s.name && x.value === s.value);
-                if (sameId || sameContent) return;
-                secretList.push({ id: s.id || Date.now().toString() + secretsAdded, name: s.name, value: s.value });
-                secretsAdded++;
-            });
-            secretList.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+            const secretMerge = mergeCollection(
+                asArray(currentSecrets.secrets).filter(isValidSecret),
+                asArray(incomingSecrets.secrets).filter(isValidSecret),
+                'secrets',
+            );
+            const secretList = secretMerge.list;
+            secretList.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 
             let passwordAdopted = false;
             let passwordKept = false;
@@ -241,17 +366,41 @@ function register({ app }) {
             await writeSecretsFile(currentSecrets);
 
             const currentNotes = await readNotesFile();
-            const notes = mergeById(currentNotes, asArray(backup.notes));
+            const notes = mergeCollection(currentNotes, asArray(backup.notes), 'notes');
             await writeNotesFile(notes.list);
+
+            const stat = (r) => ({ added: r.added, updated: r.updated, skipped: r.skipped });
+            const summary = {
+                projects: stat(projects),
+                workers:  stat(workers),
+                tickets:  stat(tickets),
+                secrets:  stat(secretMerge),
+                notes:    stat(notes),
+            };
 
             return {
                 ok: true,
+                summary,
                 added: {
-                    projects: projects.added,
-                    workers:  workers.added,
-                    tickets:  tickets.added,
-                    secrets:  secretsAdded,
-                    notes:    notes.added,
+                    projects: summary.projects.added,
+                    workers:  summary.workers.added,
+                    tickets:  summary.tickets.added,
+                    secrets:  summary.secrets.added,
+                    notes:    summary.notes.added,
+                },
+                updated: {
+                    projects: summary.projects.updated,
+                    workers:  summary.workers.updated,
+                    tickets:  summary.tickets.updated,
+                    secrets:  summary.secrets.updated,
+                    notes:    summary.notes.updated,
+                },
+                skipped: {
+                    projects: summary.projects.skipped,
+                    workers:  summary.workers.skipped,
+                    tickets:  summary.tickets.skipped,
+                    secrets:  summary.secrets.skipped,
+                    notes:    summary.notes.skipped,
                 },
                 passwordAdopted,
                 passwordKept,
