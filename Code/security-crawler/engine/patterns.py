@@ -8,6 +8,12 @@ SKIP_EXT = re.compile(
 
 JS_SKIP = re.compile(r"/@vite|/@react-refresh|/@fs/|/@id/|/node_modules/")
 
+# Framework/dev-server paths that are not application API endpoints.
+INTERNAL_ENDPOINT_RE = re.compile(
+    r"(?:^|/)(?:__nextjs[^/?#]*|_next(?:/|$)|__next(?:/|$)|_nuxt(?:/|$)|__nuxt[^/?#]*|@vite(?:/|$)|@react-refresh(?:/|$)|__webpack_hmr(?:/|$))",
+    re.I,
+)
+
 JS_URL_RES = [
     re.compile(r"[\"'`](/(?:api|v\d+|rest|graphql|auth|users?|admin)[A-Za-z0-9_\-./]*)[\"'`]"),
     re.compile(r"(?:fetch|axios(?:\.\w+)?|\.(?:get|post|put|patch|delete|request))\(\s*[\"'`](/[A-Za-z0-9_\-./]{1,120})"),

@@ -11,6 +11,23 @@ from http_client import is_local
 
 CSRF_NAMES = re.compile(r"csrf|xsrf|_token|authenticity|requestverification", re.I)
 TEXT_TYPES = ("text", "search", "email", "url", "tel", "number", "hidden", "textarea", "select")
+DEV_MARKERS = (
+    "/@vite/client",
+    "/@react-refresh",
+    "webpack-dev-server",
+    "__webpack_hmr",
+    "__nextjs_source-map",
+    "__nextjs_original-stack-frame",
+    "__nextjs_launch-editor",
+    "next-devtools",
+    "webpack-internal:///",
+)
+
+
+def note_dev_markers(text, markers):
+    for marker in DEV_MARKERS:
+        if marker in text:
+            markers.add(marker)
 
 HEADER_RULES = (
     ("csp", lambda h: bool(h.get("content-security-policy"))),
@@ -161,6 +178,8 @@ def seed_site_files(client, base_url, allowed, queue):
 
 def clean_candidate(raw, allowed):
     value = raw.split("#")[0].split("?")[0]
+    if patterns.INTERNAL_ENDPOINT_RE.search(value):
+        return None
     if value.startswith("http"):
         if accept(value, allowed) and not patterns.JS_SKIP.search(value):
             return value
@@ -174,7 +193,7 @@ def clean_candidate(raw, allowed):
     return value
 
 
-def find_candidates(client, script_urls, limits):
+def find_candidates(client, script_urls, limits, dev_markers=None):
     candidates = {}
     queue = deque(script_urls)
     seen = set()
@@ -189,6 +208,8 @@ def find_candidates(client, script_urls, limits):
         if res["error"] or res["status"] != 200:
             continue
         body = res["body"]
+        if dev_markers is not None:
+            note_dev_markers(body, dev_markers)
         for rx in patterns.JS_URL_RES:
             for match in rx.finditer(body):
                 value = clean_candidate(match.group(1), client.allowed)
@@ -207,6 +228,8 @@ def probe_endpoints(client, candidates, limits):
     seen = set()
     origins = sorted(client.allowed)
     for path, source in list(candidates.items())[: limits["maxEndpoints"]]:
+        if patterns.INTERNAL_ENDPOINT_RE.search(urlparse(path).path):
+            continue
         targets = [path] if path.startswith("http") else [origin + path for origin in origins]
         for target in targets:
             if target in seen or client.exhausted():
@@ -244,7 +267,9 @@ def crawl(client, base_url, limits, progress):
         "endpoints": [],
         "jsFiles": 0,
         "spa": False,
+        "devMarkers": [],
     }
+    dev_markers = set()
     spa, fingerprint = detect_catch_all(client, base_url)
     out["spa"] = spa
     seen = set()
@@ -265,6 +290,7 @@ def crawl(client, base_url, limits, progress):
         res = client.get(url)
         if res["error"]:
             continue
+        note_dev_markers(res["body"], dev_markers)
         page = {
             "url": url,
             "status": res["status"],
@@ -326,7 +352,8 @@ def crawl(client, base_url, limits, progress):
         (name, {"have": stat["have"], "lack": stat["lack"][:10]}) for name, stat in header_stats.items()
     )
     progress("scripts", 45, "Reading %d script file(s) for API calls" % len(script_urls))
-    candidates, fetched = find_candidates(client, script_urls, limits)
+    candidates, fetched = find_candidates(client, script_urls, limits, dev_markers)
+    out["devMarkers"] = sorted(dev_markers)
     out["jsFiles"] = fetched
     progress("endpoints", 60, "Checking %d possible API path(s)" % len(candidates))
     out["endpoints"] = probe_endpoints(client, candidates, limits)

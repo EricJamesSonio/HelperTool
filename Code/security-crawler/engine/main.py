@@ -105,6 +105,7 @@ def op_crawl(payload, progress):
         "params": data["params"],
         "endpoints": data["endpoints"],
         "jsFiles": data["jsFiles"],
+        "devMarkers": data.get("devMarkers", []),
         "probes": found,
         "stats": stats,
         "requests": client.count,
