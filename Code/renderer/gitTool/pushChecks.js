@@ -8,6 +8,7 @@ import { openModal } from '../utils/uiModal.js';
 
 let listening = false;
 let activeModal = null;
+let closeListenerBound = false;
 
 function bridge() {
   return window.repoConsoleAPI || null;
@@ -51,6 +52,27 @@ function toast(message, kind) {
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 4500);
 }
+
+function dismissResultUi() {
+  if (activeModal) {
+    try {
+      activeModal.close();
+    } catch (_) {
+      /* already closed */
+    }
+    activeModal = null;
+  }
+  document.querySelectorAll('.rc-toast, .git-toast').forEach((el) => el.remove());
+}
+
+function bindCloseListener() {
+  if (closeListenerBound) return;
+  closeListenerBound = true;
+  // The tool registry sends this event every time a tool is opened.
+  document.addEventListener('repoConsole:close-request', dismissResultUi);
+}
+
+bindCloseListener();
 
 function stepRow(step) {
   const ok = step.status === 'done';
