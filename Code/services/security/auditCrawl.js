@@ -3,6 +3,16 @@
 const sidecar = require('./crawler/sidecar');
 
 const MAX_LIST = 40;
+const INTERNAL_ENDPOINT_RE =
+  /(?:^|\/)(?:__nextjs[^/?#]*|_next(?:\/|$)|__next(?:\/|$)|_nuxt(?:\/|$)|__nuxt[^/?#]*|@vite(?:\/|$)|@react-refresh(?:\/|$)|__webpack_hmr(?:\/|$))/i;
+
+function isInternalEndpoint(url) {
+  try {
+    return INTERNAL_ENDPOINT_RE.test(new URL(url).pathname);
+  } catch (e) {
+    return INTERNAL_ENDPOINT_RE.test(String(url));
+  }
+}
 
 function pathOf(url) {
   try {
@@ -37,18 +47,34 @@ async function crawlTarget(ctx, options) {
       }
     );
     const data = out.result || {};
+    const rawEndpoints = Array.isArray(data.endpoints) ? data.endpoints : [];
+    const internalEndpoints = rawEndpoints.filter((e) => isInternalEndpoint(e.url));
+    const endpoints = rawEndpoints.filter((e) => !isInternalEndpoint(e.url));
+    if (internalEndpoints.length) {
+      ctx.say(
+        'Crawler ignored ' +
+          internalEndpoints.length +
+          ' framework-internal endpoint' +
+          (internalEndpoints.length === 1 ? '' : 's') +
+          ' (for example ' +
+          pathOf(internalEndpoints[0].url) +
+          ').'
+      );
+    }
     ctx.say(
       'Crawl finished: ' +
         (data.pages || []).length +
         ' pages, ' +
         (data.forms || []).length +
         ' forms, ' +
-        (data.endpoints || []).length +
-        ' API endpoints, ' +
+        endpoints.length +
+        ' API endpoints' +
+        (internalEndpoints.length ? ' (' + internalEndpoints.length + ' framework-internal ignored)' : '') +
+        ', ' +
         (data.requests || 0) +
         ' requests.'
     );
-    return Object.assign({}, data, { launcher: out.launcher });
+    return Object.assign({}, data, { endpoints, internalEndpoints, launcher: out.launcher });
   } catch (e) {
     return { error: e && e.message ? e.message : String(e), code: e && e.code ? e.code : 'ERROR' };
   }
@@ -238,7 +264,12 @@ function createTests(deps) {
       const bad = unavailable(ctx);
       if (bad) return bad;
       const endpoints = ctx.crawl.endpoints || [];
-      if (!endpoints.length) return na('No API calls were found in the page scripts.');
+      if (!endpoints.length) {
+        if (ctx.backendUnavailable) {
+          return skip('The backend was expected but did not answer, so no backend API calls could be checked.');
+        }
+        return na('No API calls were found in the page scripts.');
+      }
       const open = endpoints.filter((e) => e.status === 200 && e.json && !e.protected);
       if (!open.length) {
         return Object.assign(outcome([]), { reason: endpoints.length + ' API endpoint' + (endpoints.length === 1 ? '' : 's') + ' found and none returned data without login.' });
@@ -447,4 +478,4 @@ function createTests(deps) {
   return tests;
 }
 
-module.exports = { crawlTarget, summarize, createTests };
+module.exports = { crawlTarget, summarize, createTests, _internals: { isInternalEndpoint } };

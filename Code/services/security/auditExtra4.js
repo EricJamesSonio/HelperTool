@@ -40,6 +40,12 @@ const HISTORY_RULES = [
   { name: 'npm token', re: /\bnpm_[A-Za-z0-9]{36}\b/, severity: 'high' },
 ];
 
+const PUBLIC_ENV_PREFIX_RE = /^(?:NEXT_PUBLIC_|VITE_|REACT_APP_|NUXT_PUBLIC_|PUBLIC_|EXPO_PUBLIC_|GATSBY_)/;
+const SENSITIVE_ENV_KEY_RE =
+  /(?:SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE|API_?KEY|APIKEY|ACCESS_?KEY|CREDENTIAL|DATABASE_URL|DB_URL|CONNECTION_STRING|_CERT\b|APP_CERT|SIGNING|ENCRYPTION_KEY)/i;
+const PLACEHOLDER_VALUE_RE =
+  /^(?:|changeme|change[-_ ]?me|replace[-_ ]?me|your[-_ ].*|example.*|dummy|test|xxx+|todo|<.*>|\$\{.*\}|\$[A-Z0-9_]+|null|undefined)$/i;
+
 /* ---------- pnpm and yarn audit ---------- */
 
 function emptyCounts() {
@@ -403,6 +409,66 @@ function stillInSource(ctx, values) {
   return live;
 }
 
+function isEnvFileName(rel) {
+  const base = path.basename(String(rel || ''));
+  return /^\.env(?:\.|$)/i.test(base) || /^env(?:\.(?:local|production|development|test))?$/i.test(base);
+}
+
+function isPlaceholderValue(value) {
+  return PLACEHOLDER_VALUE_RE.test(String(value || '').trim().replace(/^['"]|['"]$/g, ''));
+}
+
+function sensitiveEnvKeys(content) {
+  const keys = [];
+  const seen = new Set();
+  for (const raw of String(content || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1];
+    const value = m[2].trim();
+    if (!value || PUBLIC_ENV_PREFIX_RE.test(key) || !SENSITIVE_ENV_KEY_RE.test(key) || isPlaceholderValue(value)) continue;
+    if (!seen.has(key)) {
+      seen.add(key);
+      keys.push(key);
+    }
+  }
+  return keys;
+}
+
+function sensitiveJsonKeys(content) {
+  const keys = [];
+  const seen = new Set();
+  const re = /["']([A-Za-z_][A-Za-z0-9_]*)["']\s*:\s*["']([^"']+)["']/g;
+  let m = re.exec(String(content || ''));
+  while (m) {
+    const key = m[1];
+    const value = m[2];
+    if (
+      !PUBLIC_ENV_PREFIX_RE.test(key) &&
+      SENSITIVE_ENV_KEY_RE.test(key) &&
+      !isPlaceholderValue(value) &&
+      !seen.has(key)
+    ) {
+      seen.add(key);
+      keys.push(key);
+    }
+    m = re.exec(String(content || ''));
+  }
+  return keys;
+}
+
+function historicalContent(h, repoPath, rel) {
+  const log = h.git(repoPath, ['-c', 'core.quotepath=false', 'log', '--all', '--full-history', '--format=%H', '-n', '10', '--', rel]);
+  if (!log) return null;
+  for (const commit of log.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+    const content = h.git(repoPath, ['show', commit + ':' + rel]);
+    if (content !== null) return content;
+  }
+  return null;
+}
+
 /* ---------- tests ---------- */
 
 function createTests(h) {
@@ -479,7 +545,12 @@ function createTests(h) {
         const notes = [];
         if (problems.length) notes.push('Some folders could not be audited: ' + problems.join(' '));
         if (bunRoots.length) notes.push('Bun folders were not audited because Bun is not supported yet.');
-        if (notes.length) result.reason = notes.join(' ');
+        if (notes.length) {
+          const count = findings.length
+            ? findings.length + ' finding' + (findings.length === 1 ? '' : 's') + '. '
+            : '';
+          result.reason = count + notes.join(' ');
+        }
         return result;
       },
     },
@@ -521,14 +592,66 @@ function createTests(h) {
             if (tracked.has(rel)) continue;
             if (listed >= MAX_REMOVED_FILES) break;
             listed += 1;
+            const content = historicalContent(h, repoPath, rel);
+            if (content === null) {
+              findings.push(
+                finding({
+                  severity: 'high',
+                  confidence: 'review',
+                  title: rel + ' was committed in the past and is no longer tracked',
+                  detail: 'This file name normally holds secrets. Its old content could not be read, so check whether it held real secrets. The file name and any old copies stay in git history and older clones.',
+                  file: rel,
+                  fix: 'Rotate every secret that file held. If the repository is shared, purge the file from history with git filter-repo or BFG.',
+                })
+              );
+              continue;
+            }
+            if (isEnvFileName(rel)) {
+              const keys = sensitiveEnvKeys(content);
+              if (!keys.length) {
+                notes.push(rel + ' was removed from git, but its last version contained only public or non-secret variables.');
+                continue;
+              }
+              findings.push(
+                finding({
+                  severity: 'high',
+                  confidence: 'confirmed',
+                  title: rel + ' was committed in the past with sensitive settings',
+                  detail:
+                    'Its last version in git history sets sensitive variables (' +
+                    keys.slice(0, 6).join(', ') +
+                    '). The values stay readable in history and in older clones. Rotate them if they were real.',
+                  evidence: 'Sensitive keys: ' + keys.slice(0, 8).join(', '),
+                  file: rel,
+                  fix: 'Rotate every secret those variables held, then purge the file from history with git filter-repo or BFG.',
+                })
+              );
+              continue;
+            }
+            const privateKey = /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/.test(content);
+            if (/\.(?:pem|crt|cer)$/i.test(rel) && !privateKey) {
+              notes.push(rel + ' was removed from git, but its last version held only a public certificate.');
+              continue;
+            }
+            const matchedRules = HISTORY_RULES.filter((rule) => rule.re.test(content));
+            const jsonKeys = sensitiveJsonKeys(content);
+            if (!matchedRules.length && !jsonKeys.length) {
+              notes.push(rel + ' was removed from git, but its last version did not contain a recognizable secret.');
+              continue;
+            }
             findings.push(
               finding({
-                severity: 'high',
-                confidence: 'review',
-                title: rel + ' was committed in the past and is no longer tracked',
-                detail: 'This file name normally holds secrets. Its old content stays readable in git history and in every older clone. The content was not read, so check whether it held real secrets.',
+                severity: matchedRules.some((rule) => rule.severity === 'critical') ? 'critical' : 'high',
+                confidence: 'confirmed',
+                title: rel + ' was committed in the past with secret material',
+                detail: privateKey
+                  ? 'Its last version in git history contains a private key, which stays readable in history and in older clones.'
+                  : jsonKeys.length
+                    ? 'Its last version in git history contains sensitive fields (' + jsonKeys.slice(0, 6).join(', ') + '), which stay readable in history and older clones.'
+                    : 'Its last version in git history contains a value matching ' + matchedRules[0].name + ', which stays readable in history and older clones.',
+                evidence: jsonKeys.length ? 'Sensitive keys: ' + jsonKeys.slice(0, 8).join(', ') : 'Matched: ' + matchedRules[0].name,
                 file: rel,
-                fix: 'Rotate every secret that file held. If the repository is shared, purge the file from history with git filter-repo or BFG.',
+                fix: 'Rotate or revoke the secret, then purge the file from history with git filter-repo or BFG.',
               })
             );
           }
@@ -567,7 +690,12 @@ function createTests(h) {
         }
 
         const result = outcome(findings);
-        if (notes.length) result.reason = notes.join(' ');
+        if (notes.length) {
+          const count = findings.length
+            ? findings.length + ' finding' + (findings.length === 1 ? '' : 's') + '. '
+            : '';
+          result.reason = count + notes.join(' ');
+        }
         return result;
       },
     },
@@ -580,6 +708,7 @@ module.exports = {
     parseAuditOutput,
     pickManager,
     createHistoryParser,
+    historicalContent,
     HISTORY_RULES,
   },
 };

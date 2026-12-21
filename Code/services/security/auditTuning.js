@@ -12,7 +12,17 @@ const SEVERITY_MAP = [
   ['moderate', 'medium'],
   ['low', 'low'],
 ];
-const DEV_MARKERS = ['/@vite/client', '/@react-refresh', 'webpack-dev-server', '__webpack_hmr'];
+const DEV_MARKERS = [
+  '/@vite/client',
+  '/@react-refresh',
+  'webpack-dev-server',
+  '__webpack_hmr',
+  '__nextjs_source-map',
+  '__nextjs_original-stack-frame',
+  '__nextjs_launch-editor',
+  'next-devtools',
+  'webpack-internal:///',
+];
 const DEV_NOTE = ' This was found on a development server, so run the test again against a production build before you trust it.';
 const SQL_TITLE = 'SQL text built with template-literal values';
 const SAFE_IDENT_CALL_RE = /^(?:[\w$.]*\.)?(?:quoteIdent|quoteIdentifier|escapeIdentifier|quoteName|ident)\s*\(/;
@@ -33,6 +43,170 @@ function interpolationsAreSafe(text) {
     m = re.exec(source);
   }
   return count > 0;
+}
+
+const SQL_CONCAT_TITLE = 'SQL text joined with + to other values';
+const SQL_STRING_RE = /^(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\$]|\\.)*`)$/s;
+const SQL_NUMBER_RE = /^-?\d+(?:\.\d+)?$/;
+const SQL_CONST_NAME_RE = /^[A-Z][A-Z0-9_]*$/;
+
+function splitTopLevel(text, separator) {
+  const parts = [];
+  let start = 0;
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+    else if (ch === ')' || ch === ']' || ch === '}') depth -= 1;
+    else if (ch === separator && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function extractCallArgs(text, openParenIndex) {
+  let depth = 0;
+  let quote = '';
+  for (let i = openParenIndex; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return { args: text.slice(openParenIndex + 1, i), end: i };
+    }
+  }
+  return null;
+}
+
+function extractSqlArgument(line) {
+  const m = /\.\w+\s*\(/.exec(line);
+  if (!m) return '';
+  const open = line.indexOf('(', m.index);
+  const found = extractCallArgs(line, open);
+  return found ? found.args : '';
+}
+
+function findVarInit(file, name) {
+  const re = new RegExp('^\\s*(?:const|let|var)\\s+' + name + '\\s*=\\s*(.+?);?\\s*$');
+  for (const line of file.lines) {
+    const m = re.exec(line);
+    if (m) return m[1];
+  }
+  return '';
+}
+
+function arrayIsConstantFilled(file, name, seen) {
+  const declRe = new RegExp('\\b(?:const|let|var)\\s+' + name + '\\s*=\\s*\\[([^\\]]*)\\]');
+  let declared = false;
+  for (let lineIndex = 0; lineIndex < file.lines.length; lineIndex += 1) {
+    const line = file.lines[lineIndex];
+    if (!line || !new RegExp('\\b' + name + '\\b').test(line)) continue;
+    if (declRe.test(line)) {
+      declared = true;
+      continue;
+    }
+    if (new RegExp('\\b' + name + '\\s*\\[[^\\]]*\\]\\s*=').test(line)) return false;
+    if (new RegExp('\\b' + name + '\\s*=(?!=)').test(line)) return false;
+    if (new RegExp('\\b' + name + '\\.(?:unshift|splice|pop|shift|concat|sort|reverse|fill)\\b').test(line)) return false;
+    const pushRe = new RegExp('\\b' + name + '\\.push\\s*\\(', 'g');
+    let pm;
+    while ((pm = pushRe.exec(line))) {
+      const open = line.indexOf('(', pm.index);
+      const found = extractCallArgs(line, open);
+      if (!found) return false;
+      const args = splitTopLevel(found.args, ',');
+      for (const arg of args) {
+        if (!sqlExprIsSafe(file, arg, seen)) return false;
+      }
+      pushRe.lastIndex = found.end + 1;
+    }
+  }
+  if (!declared) return false;
+  const declLine = file.lines.find((l) => declRe.test(l)) || '';
+  const decl = declRe.exec(declLine);
+  if (decl && decl[1].trim()) {
+    for (const item of splitTopLevel(decl[1], ',')) {
+      if (item.trim() && !sqlExprIsSafe(file, item, seen)) return false;
+    }
+  }
+  return true;
+}
+
+function sqlExprIsSafe(file, raw, seen) {
+  let expr = String(raw || '').trim();
+  if (!expr) return false;
+  while (expr.startsWith('(') && expr.endsWith(')')) {
+    const found = extractCallArgs(expr, 0);
+    if (!found || found.end !== expr.length - 1) break;
+    expr = expr.slice(1, -1).trim();
+  }
+  if (!expr) return false;
+  if (SQL_STRING_RE.test(expr) || SQL_NUMBER_RE.test(expr)) return true;
+  if (SQL_CONST_NAME_RE.test(expr)) return true;
+  if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.length$/.test(expr)) return true;
+
+  if (!/\?\./.test(expr)) {
+    const ternary = splitTopLevel(expr, '?');
+    if (ternary.length === 2) {
+      const branches = splitTopLevel(ternary[1], ':');
+      if (branches.length === 2) {
+        return sqlExprIsSafe(file, branches[0], seen) && sqlExprIsSafe(file, branches[1], seen);
+      }
+    }
+  }
+
+  const parts = splitTopLevel(expr, '+');
+  if (parts.length > 1) return parts.every((part) => sqlExprIsSafe(file, part, seen));
+
+  const joinMatch = /^([A-Za-z_$][\w$]*)\s*\.\s*join\s*\(([\s\S]*)\)$/.exec(expr);
+  if (joinMatch) {
+    if (!sqlExprIsSafe(file, joinMatch[2], seen)) return false;
+    return arrayIsConstantFilled(file, joinMatch[1], seen);
+  }
+
+  const id = /^([A-Za-z_$][\w$]*)$/.exec(expr);
+  if (id) {
+    const name = id[1];
+    if (seen.has(name)) return false;
+    const init = findVarInit(file, name);
+    if (!init) return false;
+    const next = new Set(seen);
+    next.add(name);
+    return sqlExprIsSafe(file, init, next);
+  }
+  return false;
+}
+
+function sqlConcatIsSafe(ctx, finding) {
+  if (!finding || !/^SQL text joined with \+/.test(String(finding.title || ''))) return false;
+  const file = (ctx.corpus || []).find((f) => f.rel === finding.file);
+  if (!file || !finding.line) return false;
+  const line = file.lines[finding.line - 1] || '';
+  const arg = extractSqlArgument(line);
+  if (!arg) return false;
+  return sqlExprIsSafe(file, arg, new Set());
 }
 
 function certificateOnly(ctx, rel) {
@@ -56,8 +230,20 @@ function certificateOnly(ctx, rel) {
 function isDevServer(ctx) {
   if (ctx.devServer !== undefined) return ctx.devServer;
   const body = ctx.net && ctx.net.root ? String(ctx.net.root.body || '') : '';
-  ctx.devServer = DEV_MARKERS.some((marker) => body.indexOf(marker) !== -1);
-  if (ctx.devServer) ctx.say('The target looks like a development server, so header and file findings are marked for review.');
+  const bodyMarker = DEV_MARKERS.find((marker) => body.indexOf(marker) !== -1) || '';
+  const crawlMarkers =
+    ctx.crawl && Array.isArray(ctx.crawl.devMarkers) ? ctx.crawl.devMarkers.filter(Boolean) : [];
+  const internal =
+    ctx.crawl && Array.isArray(ctx.crawl.internalEndpoints) ? ctx.crawl.internalEndpoints : [];
+  ctx.devServer = !!bodyMarker || crawlMarkers.length > 0 || internal.length > 0;
+  if (ctx.devServer) {
+    const seen = bodyMarker || crawlMarkers[0] || (internal[0] && internal[0].url) || '';
+    ctx.say(
+      'The target looks like a development server' +
+        (seen ? ' (' + String(seen).slice(0, 90) + ')' : '') +
+        ', so header, CSP, source-map and debug findings are marked for review.'
+    );
+  }
   return ctx.devServer;
 }
 
@@ -76,7 +262,7 @@ function dropFindings(test, h, shouldDrop, note) {
   test.run = async (ctx) => {
     const res = await original(ctx);
     if (!res || !Array.isArray(res.findings) || !res.findings.length) return res;
-    const kept = res.findings.filter((f) => !shouldDrop(f));
+    const kept = res.findings.filter((f) => !shouldDrop(f, ctx));
     const dropped = res.findings.length - kept.length;
     if (!dropped) return res;
     return Object.assign(h.outcome(kept), { reason: dropped + ' ' + note });
@@ -313,7 +499,12 @@ async function npmAuditRun(ctx, h) {
   const notes = [];
   if (problems.length) notes.push('Some folders could not be audited: ' + problems.join(' '));
   if (devOnlyTotal) notes.push(devOnlyTotal + ' dev-only vulnerabilities are reported at low severity because they are not shipped to users.');
-  if (notes.length) result.reason = notes.join(' ');
+  if (notes.length) {
+    const count = findings.length
+      ? findings.length + ' finding' + (findings.length === 1 ? '' : 's') + '. '
+      : '';
+    result.reason = count + notes.join(' ');
+  }
   return result;
 }
 
@@ -331,7 +522,7 @@ function apply(tests, h) {
     dropFindings(
       sql,
       h,
-      (f) => f.title === SQL_TITLE && interpolationsAreSafe(f.evidence),
+      (f, ctx) => (f.title === SQL_TITLE && interpolationsAreSafe(f.evidence)) || sqlConcatIsSafe(ctx, f),
       'SQL line(s) built only from quoted identifiers or constants were not reported.'
     );
   }
@@ -356,7 +547,16 @@ function apply(tests, h) {
     );
   }
 
-  for (const id of ['dyn-headers', 'dyn-isolation-headers', 'dyn-errors', 'crawl-sensitive-extra', 'crawl-error-leak']) {
+  for (const id of [
+    'dyn-headers',
+    'dyn-isolation-headers',
+    'dyn-errors',
+    'dyn-csp-quality',
+    'dyn-source-maps',
+    'dyn-api-server',
+    'crawl-sensitive-extra',
+    'crawl-error-leak',
+  ]) {
     const test = find(id);
     if (test) reviewOnDevServer(test);
   }
@@ -366,5 +566,5 @@ function apply(tests, h) {
 
 module.exports = {
   apply,
-  _internals: { interpolationsAreSafe, certificateOnly, TYPE_DECL_RE, PUBLIC_PATH_RE },
+  _internals: { interpolationsAreSafe, sqlConcatIsSafe, sqlExprIsSafe, certificateOnly, TYPE_DECL_RE, PUBLIC_PATH_RE, isDevServer },
 };

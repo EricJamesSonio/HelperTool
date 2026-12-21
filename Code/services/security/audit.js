@@ -12,7 +12,7 @@ const { redact } = require('../../database/consoleDb');
 const WEIGHTS = { critical: 10, high: 7, medium: 4, low: 2, info: 0 };
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 const SKIP_DIRS = new Set([
-  'node_modules', '.git', 'dist', 'build', '.next', '.nuxt', 'coverage', 'out', 'vendor', '.cache', 'grammars', '.venv', '__pycache__',
+  'node_modules', '.git', 'dist', 'build', '.next', '.nuxt', 'coverage', 'out', 'vendor', '.cache', 'grammars', '.venv', '__pycache__', 'app-profile',
 ]);
 const MAX_FILES = 6000;
 const MAX_FILE_BYTES = 400 * 1024;
@@ -31,7 +31,7 @@ const SCAN_EXT_RE = /\.(?:js|jsx|mjs|cjs|ts|tsx|vue|svelte|php|py|html|yml|yaml|
 const SKIP_FILE_RE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock)$|bundle|\.min\.|\.map$/i;
 const TEST_PATH_RE = /(?:^|\/)(?:tests?|__tests__|fixtures|spec|e2e|mocks?)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 const SENSITIVE_RE = new RegExp(
-  '(?:^|\\/)(?:\\.env(?:\\.(?!example$|sample$|template$|dist$)[^\\/]+)?|credentials\\.json|client_secret[^\\/]*\\.json|service-account[^\\/]*\\.json|secrets?\\.json|id_rsa|id_ed25519|[^\\/]+\\.(?:pem|p12|pfx|key))$',
+  '(?:^|\\/)(?:\\.env(?!(?:[^\\/]*\\.)?(?:example|sample|template|dist)$)(?:\\.[^\\/]+)?|credentials\\.json|client_secret[^\\/]*\\.json|service-account[^\\/]*\\.json|secrets?\\.json|id_rsa|id_ed25519|[^\\/]+\\.(?:pem|p12|pfx|key))$',
   'i'
 );
 
@@ -343,6 +343,22 @@ function literalInfo(text) {
   return { kind: 'expression' };
 }
 
+const SAFE_PRISMA_INTERP_RE = /^(?:-?\d+(?:\.\d+)?|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.length|(?:Number|parseInt|parseFloat|Math\.(?:floor|ceil|round|trunc)|quoteIdent(?:ifier)?|quoteName)\s*\([^()]*\))$/;
+
+function templateInterpolationsAreSafe(text) {
+  const s = String(text || '');
+  if (!s.includes('${')) return false;
+  const re = /\$\{([^}]*)\}/g;
+  let count = 0;
+  let m;
+  while ((m = re.exec(s))) {
+    count += 1;
+    const expr = m[1].trim();
+    if (!SAFE_PRISMA_INTERP_RE.test(expr)) return false;
+  }
+  return count > 0;
+}
+
 function resolveSqlIdentifier(file, name) {
   const safeName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp('\\b(?:const|let|var)\\s+' + safeName + '\\s*=\\s*(.+?);?\\s*$');
@@ -366,6 +382,7 @@ function prismaVerdict(file, args) {
   const info = literalInfo(first);
   if (info.kind === 'literal') return { safe: true };
   if (info.kind === 'template-dynamic') {
+    if (templateInterpolationsAreSafe(first)) return { safe: true };
     return {
       severity: 'high',
       confidence: 'confirmed',
@@ -385,6 +402,7 @@ function prismaVerdict(file, args) {
     if (decl) {
       const resolved = literalInfo(decl.value);
       if (resolved.kind === 'literal') return { safe: true };
+      if (resolved.kind === 'template-dynamic' && templateInterpolationsAreSafe(decl.value)) return { safe: true };
       if (resolved.kind === 'template-dynamic' || resolved.kind === 'concat') {
         return {
           severity: 'high',
@@ -595,9 +613,19 @@ function isIgnored(repoPath, file) {
 
 function headerFix(profile, name) {
   const front = profile.frontend.framework;
+  const bundler = profile.frontend.bundler;
   const back = profile.backend.framework;
   if (front === 'nextjs') return 'Set ' + name + ' in the headers() function of next.config for source "/(.*)".';
-  if (back === 'express') return 'Use helmet: app.use(helmet()), then adjust the policy for ' + name + '.';
+  if (back === 'express') {
+    if (bundler === 'vite' || ['react', 'vue', 'svelte', 'angular'].includes(front)) {
+      return (
+        'Set ' +
+        name +
+        ' where production responses are served (for example app.use(helmet()) if Express serves the build, or the headers file of Vercel, Netlify or nginx). A development server may not add it.'
+      );
+    }
+    return 'Use helmet: app.use(helmet()), then adjust the policy for ' + name + '.';
+  }
   if (back === 'fastify') return 'Register @fastify/helmet and configure ' + name + '.';
   if (back === 'nestjs') return 'Call app.use(helmet()) in main.ts and configure ' + name + '.';
   if (front === 'laravel') return 'Add a middleware that sets ' + name + ' on every response.';
@@ -656,6 +684,24 @@ const CODE_EXEC_RULES = [
 ];
 
 const CONSTANT_STRING_RE = new RegExp('^\\s*(?:([' + QUOTES + '])\\s*\\1|([' + QUOTES2 + '])[^' + QUOTES + '$+]*\\2)\\s*;?\\s*$');
+const DANGEROUS_HTML_RE = /\bdangerouslySetInnerHTML\s*=\s*\{\s*\{\s*__html\s*:\s*([^}]+)\}\s*\}/;
+const SANITIZE_CALL_RE = /\b(?:sanitize\w*|DOMPurify\.sanitize|purify\w*|cleanHtml)\s*\(/i;
+
+function markupIsSanitized(line, file) {
+  const m = DANGEROUS_HTML_RE.exec(line);
+  if (!m) return false;
+  const value = m[1].trim();
+  if (SANITIZE_CALL_RE.test(value)) return true;
+  const id = /^([A-Za-z_$][\w$]*)$/.exec(value);
+  if (!id || !file || !Array.isArray(file.lines)) return false;
+  const declRe = new RegExp('\\b(?:const|let|var)\\s+' + id[1] + '\\s*=');
+  for (let i = 0; i < file.lines.length; i += 1) {
+    if (!declRe.test(file.lines[i])) continue;
+    const window = file.lines.slice(i, Math.min(file.lines.length, i + 10)).join('\n');
+    return SANITIZE_CALL_RE.test(window);
+  }
+  return false;
+}
 
 const DOM_RULES = [
   {
@@ -668,6 +714,7 @@ const DOM_RULES = [
   },
   {
     re: /dangerouslySetInnerHTML/,
+    skip: (line, match, file) => markupIsSanitized(line, file),
     severity: 'medium',
     title: 'Uses dangerouslySetInnerHTML',
     detail: 'React will not escape this content, so unsanitized data becomes XSS.',
@@ -1747,6 +1794,27 @@ function buildImprovements(tests, findings) {
   return out;
 }
 
+function failedBackendStart(profile, launch) {
+  if (!launch || !Array.isArray(launch.started) || !profile || !profile.backend) return null;
+  if (!profile.backend.framework || profile.backend.framework === 'unknown') return null;
+  const failures = Array.isArray(launch.failures) ? launch.failures : [];
+  for (const item of launch.started) {
+    if (item.url) continue;
+    const label = String(item.label || '');
+    const folder = String(item.folder || '');
+    const command = String(item.command || '');
+    const hint = (label + ' ' + folder + ' ' + command).toLowerCase();
+    if (!/(?:^|[\/\s._-])(?:backend|back|api|server|service)(?:[\/\s._-]|$)/.test(hint)) continue;
+    const failure =
+      (label && failures.find((f) => String(f).includes(' in ' + label + ' '))) ||
+      (label && failures.find((f) => String(f).includes(label))) ||
+      (command && failures.find((f) => String(f).includes(command))) ||
+      '"' + (command || 'dev') + '" in ' + (label || 'the backend folder') + ' did not answer.';
+    return { label: label || 'backend', failure: String(failure) };
+  }
+  return null;
+}
+
 function buildNotCovered(ctx) {
   const list = [];
   if (!ctx.net) {
@@ -1761,6 +1829,13 @@ function buildNotCovered(ctx) {
     }
   } else if (ctx.crawl && ctx.crawl.error) {
     list.push({ title: 'Crawler checks (forms, scripts, API endpoints, injection probes)', reason: ctx.crawl.error });
+  }
+  const backendFailure = ctx.backendUnavailable;
+  if (backendFailure) {
+    list.push({
+      title: 'Backend live checks (API headers, CORS, error pages and API endpoints)',
+      reason: 'The backend was expected but did not answer: ' + backendFailure,
+    });
   }
   list.push({ title: 'Pages and API calls behind a login', reason: 'The crawler is not logged in, so it only sees public pages. Test accounts are not configured yet.' });
   list.push({ title: 'Blind and time-based SQL injection', reason: 'The crawler only sends GET probes and looks for database error text. Blind attacks need write access and are planned for safe mode.' });
@@ -1828,8 +1903,14 @@ async function runAudit(options) {
     net: null,
     netReason: '',
     crawl: null,
+    backendUnavailable: '',
     say,
   };
+  const backendStartFailure = failedBackendStart(o.profile, o.launch);
+  if (backendStartFailure) {
+    ctx.backendUnavailable = backendStartFailure.failure;
+    say('Backend start failed: ' + backendStartFailure.failure);
+  }
 
   const hasTarget = !!(o.settings && o.settings.targetUrl && String(o.settings.targetUrl).trim());
   emit({
@@ -1996,6 +2077,10 @@ module.exports = {
     scanCors,
     readPrismaCall,
     literalInfo,
+    templateInterpolationsAreSafe,
+    markupIsSanitized,
+    sensitiveRe: SENSITIVE_RE,
     classifyNpmFailure,
+    failedBackendStart,
   },
 };

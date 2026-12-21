@@ -27,7 +27,12 @@ function createTests(h) {
         const baseOrigin = ctx.net.base.origin;
         const crawled = ctx.crawl && Array.isArray(ctx.crawl.origins) ? ctx.crawl.origins : [];
         const origins = crawled.filter((origin) => origin !== baseOrigin).slice(0, MAX_ORIGINS);
-        if (!origins.length) return na('No separate API server was found next to the app, so only the app origin was checked.');
+        if (!origins.length) {
+          if (ctx.backendUnavailable) {
+            return skip('The backend was expected but did not answer, so its headers, CORS and error pages were not checked. ' + ctx.backendUnavailable);
+          }
+          return na('No separate API server was found next to the app, so only the app origin was checked.');
+        }
 
         const findings = [];
         let reached = 0;

@@ -20,6 +20,7 @@ const SKIP_DIRS = new Set([
   'coverage',
   'vendor',
   'release',
+  'app-profile',
 ]);
 
 const TEXT_EXT = /\.(?:js|jsx|ts|tsx|mjs|cjs|vue|svelte|php|py|rb|go|java|cs|html|htm|json|yml|yaml|toml|sql)$/i;

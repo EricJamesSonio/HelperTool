@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const { cookieOptionsText, optionValue } = require('./cookieOptions');
 
 const TOOL_PATH_RE = /(?:^|\/)services\/security\//;
 const COMMENT_RE = /^(?:\/\/|\*|\/\*|#|<!--)/;
@@ -34,7 +35,11 @@ const COOKIE_AUTH = new Set(['session-cookie', 'session-or-jwt-cookie', 'jwt-coo
 const CSRF_LIBS = ['csurf', 'csrf-csrf', 'csrf-sync', 'lusca', '@fastify/csrf-protection', 'csrf', 'tiny-csrf', '@dr.pogodin/csurf'];
 const BUILTIN_CSRF_AUTH = new Set(['next-auth', '@auth/core', 'better-auth', 'lucia', 'clerk', 'auth0']);
 const CSRF_TOKEN_RE = /\b(?:csrf|xsrf)/i;
-const SAMESITE_STRICT_RE = /\bsameSite\s*:\s*['"](?:lax|strict)['"]/i;
+const SAMESITE_STRICT_RE = /\bsameSite\s*:[^\n]*['"](?:lax|strict)['"]/i;
+const COOKIE_CALL_RE = /\b(?:res|reply|response|ctx)\.cookie\s*\(|\bcookies\.set\s*\(|\bsetCookie\s*\(/;
+const BEARER_RE = /\bAuthorization\b[^\n]{0,80}\bBearer\b|\bBearer\s+(?:\$\{|['"`]|[A-Za-z_$])/i;
+const REFRESH_COOKIE_RE =
+  /\b(?:res|reply|response|ctx)\.cookie\s*\(\s*(?:['"`][^'"`]*refresh|[A-Z_]*REFRESH[A-Z_]*\b)|\bcookies\.set\s*\(\s*(?:['"`][^'"`]*refresh|[A-Z_]*REFRESH[A-Z_]*\b)|\bsetCookie\s*\([^,\n]*(?:['"`][^'"`]*refresh|[A-Z_]*REFRESH[A-Z_]*\b)/i;
 
 function* codeLines(ctx) {
   for (const file of ctx.corpus) {
@@ -51,6 +56,38 @@ function* codeLines(ctx) {
 
 function windowText(file, from, to) {
   return file.lines.slice(Math.max(0, from), to + 1).join('\n');
+}
+
+function authDecoratorsNear(file, index) {
+  const found = new Set();
+  const lines = (file && file.lines) || [];
+  for (let i = index - 1; i >= Math.max(0, index - 20); i -= 1) {
+    const line = String(lines[i] || '');
+    const trimmed = line.trim();
+    if (!trimmed || COMMENT_RE.test(trimmed)) continue;
+    if (/[};]$/.test(trimmed)) break;
+    const re = /@([A-Za-z_$][\w$]*)\s*\(/g;
+    let m = re.exec(line);
+    while (m) {
+      if (/^(?:Roles|UseGuards|AdminOnly|Auth|RequireAuth|Authenticated|Authorize|Permission|Permissions)$/.test(m[1])) {
+        if (!found.has('@' + m[1]) && found.size < 3) found.add('@' + m[1]);
+      }
+      m = re.exec(line);
+    }
+  }
+  return Array.from(found);
+}
+
+function moduleMulterOptions(ctx) {
+  let out = '';
+  for (const file of ctx.corpus || []) {
+    if (file.isTest || TOOL_PATH_RE.test(file.rel)) continue;
+    for (let i = 0; i < file.lines.length; i += 1) {
+      if (!/MulterModule\.register(?:Async)?\s*\(/.test(file.lines[i])) continue;
+      out += windowText(file, i, i + 40) + '\n';
+    }
+  }
+  return out;
 }
 
 /* ---------- Dockerfile analysis ---------- */
@@ -467,6 +504,10 @@ function createTests(h) {
       fixTitle: 'Add limits, filters and safe names to uploads',
       run: async (ctx) => {
         const findings = [];
+        const globalMulter = moduleMulterOptions(ctx);
+        const hasGlobalLimits = /\blimits\b/.test(globalMulter);
+        const hasGlobalFilter = /\bfileFilter\b/.test(globalMulter);
+        const usesMemoryStorage = /\bmemoryStorage\s*\(|\bstorage\s*:\s*memoryStorage\b/.test(globalMulter);
         for (const item of codeLines(ctx)) {
           const line = item.line;
           if (MULTER_LITERAL_RE.test(line)) {
@@ -495,15 +536,33 @@ function createTests(h) {
             }
           }
           if (NEST_UPLOAD_RE.test(line)) {
-            findings.push(
-              at(item, {
-                severity: 'medium',
-                confidence: 'review',
-                title: 'Upload interceptor has no size limit or file filter',
-                detail: 'Only the field name is configured. If limits are set globally on the module, this is fine.',
-                fix: 'Pass options such as { limits: { fileSize: 5 * 1024 * 1024 }, fileFilter } as the second argument.',
-              })
-            );
+            const missing = [];
+            if (!hasGlobalLimits) missing.push('size limit');
+            if (!hasGlobalFilter) missing.push('file type filter');
+            if (missing.length) {
+              const auth = authDecoratorsNear(item.file, item.index);
+              const authNote = auth.length ? ' This route appears protected by ' + auth.join(', ') + ', which reduces exposure.' : '';
+              const memoryNote = usesMemoryStorage
+                ? ' Uploads use memoryStorage, so a missing size limit also risks memory exhaustion.'
+                : '';
+              const globalNote = globalMulter
+                ? 'The module-level Multer options do not set a ' + missing.join(' or ') + '. '
+                : 'No module-level Multer options were found in the scanned source. ';
+              findings.push(
+                at(item, {
+                  severity: auth.length ? 'low' : 'medium',
+                  confidence: 'review',
+                  title: 'Upload interceptor has no ' + missing.join(' or '),
+                  detail:
+                    'Only the field name is configured in the interceptor. ' +
+                    globalNote +
+                    'If limits are set elsewhere, this is fine.' +
+                    authNote +
+                    memoryNote,
+                  fix: 'Pass or configure limits: { fileSize: 5 * 1024 * 1024, files: 1 } and a fileFilter. Prefer disk storage for large files.',
+                })
+              );
+            }
           }
           if (ORIGINALNAME_RE.test(line) && ORIGINALNAME_SINK_RE.test(line) && !ORIGINALNAME_SAFE_RE.test(line)) {
             findings.push(
@@ -542,12 +601,26 @@ function createTests(h) {
 
         let tokenSeen = false;
         let sameSiteSeen = false;
+        let bearerSeen = false;
+        let refreshCookieSeen = false;
         for (const item of codeLines(ctx)) {
-          if (CSRF_TOKEN_RE.test(item.line)) tokenSeen = true;
-          if (SAMESITE_STRICT_RE.test(item.line)) sameSiteSeen = true;
-          if (tokenSeen) break;
+          const line = item.line;
+          if (CSRF_TOKEN_RE.test(line)) tokenSeen = true;
+          if (BEARER_RE.test(line)) bearerSeen = true;
+          if (REFRESH_COOKIE_RE.test(line)) refreshCookieSeen = true;
+          if (SAMESITE_STRICT_RE.test(line)) sameSiteSeen = true;
+          if (COOKIE_CALL_RE.test(line)) {
+            const optionsText = cookieOptionsText(item.file, item.index);
+            if (/\b(?:lax|strict)\b/i.test(optionValue(optionsText, 'sameSite'))) sameSiteSeen = true;
+          }
+          if (tokenSeen || (bearerSeen && refreshCookieSeen)) break;
         }
         if (tokenSeen) return outcome([]);
+        if (bearerSeen && refreshCookieSeen) {
+          return na(
+            'Not applicable: API calls use a JWT Bearer header for authentication; the cookie only holds a refresh token, so CSRF protection is not the primary control here.'
+          );
+        }
 
         if (sameSiteSeen) {
           return outcome([

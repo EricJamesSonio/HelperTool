@@ -122,6 +122,96 @@ function classifyEnvKey(key) {
   return null;
 }
 
+const ROUTE_START_RE = /\b(?:router|app)\.(?:get|post|put|patch|delete|all)\s*\(/;
+const HANDLER_DECL_RE = /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|asyncHandler\s*\(|[A-Za-z_$][\w$]*Handler\s*\(|catchAsync\s*\(|[A-Za-z_$][\w$]*\s*\(\s*(?:async\s+)?(?:function\b|\(|[A-Za-z_$][\w$]*\s*=>))|^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/;
+const BODY_SCHEMA_RE = /\bvalidate\s*\([^)]*\bbody\s*:\s*([A-Za-z_$][\w$]*)/;
+
+function handlerNameAt(file, index) {
+  for (let i = index; i >= 0 && i > index - 120; i -= 1) {
+    const m = HANDLER_DECL_RE.exec(file.lines[i] || '');
+    if (m) return m[1] || m[2];
+  }
+  return '';
+}
+
+function routeStatements(file) {
+  const lines = file.lines;
+  const out = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!ROUTE_START_RE.test(lines[i])) continue;
+    let stmt = lines[i];
+    let depth = 0;
+    const count = (text) => {
+      let n = 0;
+      for (const ch of text) {
+        if (ch === '(') n += 1;
+        else if (ch === ')') n -= 1;
+      }
+      return n;
+    };
+    depth += count(lines[i]);
+    let j = i;
+    while (depth > 0 && j + 1 < lines.length && j - i < 20) {
+      j += 1;
+      stmt += '\n' + lines[j];
+      depth += count(lines[j]);
+    }
+    out.push(stmt);
+    i = j;
+  }
+  return out;
+}
+
+function schemaStripsUnknowns(ctx, name) {
+  const declRe = new RegExp('\\b(?:const|let|var)\\s+' + name + '\\s*=');
+  for (const file of ctx.corpus || []) {
+    const text = file.lines.join('\n');
+    const m = declRe.exec(text);
+    if (!m) continue;
+    const rest = text.slice(m.index + m[0].length);
+    const next = rest.search(/\n(?:const|let|var|module\.exports|export\s+(?:const|let|var|default))\b/);
+    const segment = next >= 0 ? rest.slice(0, next) : rest.slice(0, 4000);
+    if (/\.strict\s*\(/.test(segment)) return true;
+    if (/\b(?:z|zod)\.object\s*\(/.test(segment) && !/\.passthrough\s*\(/.test(segment) && !/\.catchall\s*\(/.test(segment)) return true;
+  }
+  return false;
+}
+
+function routeBodyIsStrict(ctx, stmt) {
+  const m = BODY_SCHEMA_RE.exec(stmt);
+  if (!m) return false;
+  return schemaStripsUnknowns(ctx, m[1]);
+}
+
+function massAssignmentGuarded(ctx, item) {
+  const name = handlerNameAt(item.file, item.index);
+  if (!name) return false;
+  const rel = item.file.rel || '';
+  const dir = rel.replace(/\/[^/]+$/, '');
+  const routers = (ctx.corpus || []).filter(
+    (f) =>
+      f !== item.file &&
+      !f.isTest &&
+      (f.rel === dir || f.rel.startsWith(dir + '/')) &&
+      /(?:^|[\/._-])(?:router|routes)(?:[\/._-]|$)|\.routes?\.[cm]?[jt]sx?$/i.test(f.rel)
+  );
+  if (!routers.length) return false;
+  const methodRef = new RegExp('\\.' + name + '\\b');
+  let matched = 0;
+  for (const router of routers) {
+    for (const stmt of routeStatements(router)) {
+      if (!methodRef.test(stmt)) continue;
+      matched += 1;
+      if (!routeBodyIsStrict(ctx, stmt)) return false;
+    }
+  }
+  if (matched > 0) return true;
+  const token = new RegExp('\\b' + name + '\\b');
+  return !(ctx.corpus || []).some(
+    (f) => !f.isTest && f.rel !== item.file.rel && token.test(f.lines.join('\n'))
+  );
+}
+
 function createTests(h) {
   const { finding, outcome } = h;
 
@@ -208,6 +298,7 @@ function createTests(h) {
         for (const item of codeLines(ctx)) {
           for (const rule of MASS_RULES) {
             if (!rule.re.test(item.line)) continue;
+            if (massAssignmentGuarded(ctx, item)) continue;
             findings.push(
               at(item, {
                 severity: rule.severity,
@@ -304,4 +395,4 @@ function createTests(h) {
   ];
 }
 
-module.exports = { createTests };
+module.exports = { createTests, _internals: { handlerNameAt, routeStatements, schemaStripsUnknowns, massAssignmentGuarded } };

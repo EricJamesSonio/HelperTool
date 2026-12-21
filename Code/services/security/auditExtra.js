@@ -1,17 +1,22 @@
 'use strict';
 
+const { cookieOptionsText, optionEnabled, optionValue } = require('./cookieOptions');
+
 const TOOL_PATH_RE = /(?:^|\/)services\/security\//;
 const COMMENT_RE = /^(?:\/\/|\*|\/\*|#|<!--)/;
 const JS_SOURCE_RE = /\.(?:[cm]?js|jsx|tsx?)$/i;
 const EVIL_HOST = 'evil.example';
 const JWT_LIBS = ['jsonwebtoken', 'jose', '@nestjs/jwt', 'jwt-simple', 'njwt', 'fast-jwt', 'express-jwt', '@fastify/jwt'];
 const SESSION_NAME_RE = /sess|token|auth|jwt|sid/i;
-const WORD_RE = /token|secret|passw|session|otp|nonce|api[_-]?key|csrf|reset/i;
+const WORD_RE = /token|secret|passw|session|otp|nonce|api[_-]?key|csrf|reset|verif(?:y|ication)|one[-_ ]?time|confirmation|recovery/i;
+const INTERNAL_ASSET_RE = /(?:^|\/)(?:node_modules[^/]*|next-devtools|__nextjs|@vite|@react-refresh)(?:\/|$)|webpack-internal|next_dist_compiled/i;
 
 const JWT_NONE_RE = /\balgorithms?\s*:\s*(?:\[[^\]]*)?['"]none['"]/i;
 const JWT_IGNORE_EXP_RE = /\bignoreExpiration\s*:\s*true\b/;
-const JWT_LITERAL_RE = /\b(?:jwt|jsonwebtoken|jwtService)\.(?:sign|verify)(?:Async)?\s*\([^,]+,\s*['"][^'"]{3,}['"]/;
-const JWT_VERIFY_RE = /\b(?:jwt|jsonwebtoken|jwtService)\.verify(?:Async)?\s*\(/;
+const JWT_CALL_PREFIX = '\\b(?:jwt|jsonwebtoken|jwtService)\\.';
+const JWT_GENERIC = '\\s*(?:<[^;\\n()]{0,120}>)?\\s*';
+const JWT_LITERAL_RE = new RegExp(JWT_CALL_PREFIX + '(?:sign|verify)(?:Async)?' + JWT_GENERIC + '\\([^,]+,\\s*[\'"][^\'"]{3,}[\'"]');
+const JWT_VERIFY_RE = new RegExp(JWT_CALL_PREFIX + 'verify(?:Async)?' + JWT_GENERIC + '\\(');
 
 const TLS_RES = [/NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/, /rejectUnauthorized\s*:\s*false/];
 
@@ -19,13 +24,8 @@ const RANDOM_RE = /\bMath\.random\s*\(\s*\)/;
 
 const COOKIE_CALL_RE = /\b(?:res|reply|response|ctx)\.cookie\s*\(|\bcookies\.set\s*\(|\bsetCookie\s*\(/;
 const COOKIE_DEF_RE = /\bfunction\s+setCookie\b|\b(?:const|let|var)\s+setCookie\b|\bsetCookie\s*[:=]/;
-const SAMESITE_NONE_RE = /\bsameSite\s*:\s*['"]none['"]/i;
-const SECURE_FALSE_RE = /\bsecure\s*:\s*false\b/;
-const COOKIE_FLAGS = [
-  { name: 'httpOnly', re: /httpOnly/i },
-  { name: 'secure', re: /\bsecure\b/i },
-  { name: 'sameSite', re: /sameSite/i },
-];
+const SECURE_FALSE_RE = /\bsecure\s*:\s*false\b/i;
+const COOKIE_FLAGS = ['httpOnly', 'secure', 'sameSite'];
 
 const EXEC_BARE_RE = /(?:^|[^.\w$])(?:exec|execSync)\s*\(/;
 const EXEC_CP_RE = /\b(?:child_process|childProcess|cp)\.(?:exec|execSync)\s*\(/;
@@ -56,6 +56,169 @@ function* codeLines(ctx) {
 
 function windowText(file, from, to) {
   return file.lines.slice(Math.max(0, from), to + 1).join('\n');
+}
+
+function escapeRe(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function enclosingFunctionName(file, index) {
+  const lines = file.lines || [];
+  for (let i = Math.min(index, lines.length - 1); i >= Math.max(0, index - 40); i -= 1) {
+    const line = lines[i].trim();
+    if (!line || COMMENT_RE.test(line)) continue;
+    const fn = /^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/.exec(line);
+    if (fn) return fn[1];
+    const method = /^(?:(?:public|private|protected|static|async|readonly|override|export)\s+)*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^={;]+)?\{/.exec(line);
+    if (method && !/^(?:if|for|while|switch|catch|with)$/.test(method[1])) return method[1];
+    const arrow = /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(/.exec(line);
+    if (arrow) return arrow[1];
+  }
+  return '';
+}
+
+function isFunctionReferenced(ctx, name, sourceFile) {
+  if (!name) return true;
+  const callRe = new RegExp('(?:^|[^A-Za-z0-9_$])' + escapeRe(name) + '\\s*\\(');
+  const localMemberRe = new RegExp(
+    '(?:^|[^A-Za-z0-9_$])(?:this|super)\\s*\\??\\.\\s*' + escapeRe(name) + '\\s*\\('
+  );
+  const defRe = new RegExp(
+    '^(?:export\\s+)?(?:(?:async\\s+)?function\\s+|(?:(?:public|private|protected|static|async|readonly|override|export)\\s+)*)' +
+      escapeRe(name) +
+      '\\s*\\('
+  );
+  const varDefRe = new RegExp('^(?:export\\s+)?(?:const|let|var)\\s+' + escapeRe(name) + '\\b');
+  for (const file of ctx.corpus || []) {
+    if (file.isTest) continue;
+    for (const line of file.lines || []) {
+      const trimmed = line.trim();
+      if (!trimmed || COMMENT_RE.test(trimmed)) continue;
+      if (!callRe.test(trimmed)) continue;
+      if (localMemberRe.test(trimmed)) continue;
+      if (defRe.test(trimmed) || varDefRe.test(trimmed)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractEnvNames(text) {
+  const names = new Set();
+  const patterns = [
+    /(?:process\.env|import\.meta\.env|env)(?:\.([A-Z][A-Z0-9_]*)|\[\s*['"]([A-Z][A-Z0-9_]*)['"]\s*\])/g,
+    /\.get\(\s*['"]([A-Z][A-Z0-9_]*)['"]\s*\)/g,
+  ];
+  for (const re of patterns) {
+    let m = re.exec(text);
+    while (m) {
+      const name = m[1] || m[2];
+      if (name) names.add(name);
+      m = re.exec(text);
+    }
+  }
+  return Array.from(names);
+}
+
+function lineBraceDelta(line) {
+  let delta = 0;
+  let quote = '';
+  let escaped = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '/' && line[i + 1] === '/') break;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '{') delta += 1;
+    else if (ch === '}') delta -= 1;
+  }
+  return delta;
+}
+
+function tlsFindingContext(item) {
+  const lines = item.file.lines || [];
+  let condition = '';
+  for (let i = item.index - 1; i >= Math.max(0, item.index - 60); i -= 1) {
+    const line = lines[i].trim();
+    if (!line || COMMENT_RE.test(line)) continue;
+    const match = /\bif\s*\((.+)\)\s*\{?\s*$/.exec(line);
+    if (!match) continue;
+    let depth = 0;
+    for (let j = i; j < item.index; j += 1) depth += lineBraceDelta(lines[j]);
+    if (depth > 0) {
+      condition = match[1].trim();
+      break;
+    }
+  }
+  if (!condition && /\?[^:]+:/.test(item.line)) condition = item.line.trim();
+
+  let context = condition;
+  const ids = new Set();
+  const idRe = /\b([A-Za-z_$][\w$]*)\b/g;
+  let m = idRe.exec(condition);
+  while (m) {
+    ids.add(m[1]);
+    m = idRe.exec(condition);
+  }
+  for (let i = item.index - 1; i >= Math.max(0, item.index - 30); i -= 1) {
+    const line = lines[i].trim();
+    if (!line || COMMENT_RE.test(line) || context.includes(line)) continue;
+    for (const id of Array.from(ids)) {
+      const assign = new RegExp(
+        '^(?:(?:export\\s+)?(?:const|let|var)\\s+)?' + escapeRe(id) + '\\s*(?::[^=;]+)?=\\s*(.+?);?\\s*$'
+      ).exec(line);
+      if (!assign) continue;
+      context += '\n' + line;
+      let nm = idRe.exec(assign[1]);
+      while (nm) {
+        ids.add(nm[1]);
+        nm = idRe.exec(assign[1]);
+      }
+      break;
+    }
+  }
+  const envNames = extractEnvNames(context);
+  if (/NODE_TLS_REJECT_UNAUTHORIZED/.test(item.line) && !envNames.includes('NODE_TLS_REJECT_UNAUTHORIZED')) {
+    envNames.push('NODE_TLS_REJECT_UNAUTHORIZED');
+  }
+  return { condition, envNames };
+}
+
+function findTlsConfigEvidence(ctx, envNames) {
+  const out = [];
+  if (!envNames.length || !ctx || !Array.isArray(ctx.corpus)) return out;
+  for (const file of ctx.corpus) {
+    if (file.isTest || TOOL_PATH_RE.test(file.rel)) continue;
+    const configLike =
+      /^(?:\.[^/]*env|docker-compose|compose\.ya?ml|render\.ya?ml|railway\.(?:json|toml)|fly\.toml)/i.test(file.rel) ||
+      /(?:^|\/)(?:docker-compose[^/]*\.ya?ml|compose\.ya?ml|render\.ya?ml|railway\.(?:json|toml)|fly\.toml)$/i.test(file.rel);
+    if (!configLike) continue;
+    for (let i = 0; i < file.lines.length; i += 1) {
+      const line = String(file.lines[i] || '').trim();
+      if (!line || COMMENT_RE.test(line)) continue;
+      for (const name of envNames) {
+        if (!line.includes(name)) continue;
+        if (/\b(?:false|0)\b|rejectUnauthorized/i.test(line)) {
+          out.push({
+            rel: file.rel,
+            line: i + 1,
+            text: line.slice(0, 120),
+            sample: /(?:sample|example|template)/i.test(file.rel),
+          });
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 function hasChildProcess(file) {
@@ -133,6 +296,7 @@ function createTests(h) {
       run: async (ctx) => {
         if (!hasAny(ctx.deps.names, JWT_LIBS)) return na('Not applicable: no JWT library is a dependency of this project.');
         const findings = [];
+        const unusedHelpers = [];
         for (const item of codeLines(ctx)) {
           const line = item.line;
           if (JWT_NONE_RE.test(line)) {
@@ -149,8 +313,10 @@ function createTests(h) {
             findings.push(
               at(item, {
                 severity: 'high',
+                confidence: 'review',
                 title: 'JWT expiry is ignored',
-                detail: 'ignoreExpiration: true means a stolen token never stops working.',
+                detail:
+                  'ignoreExpiration: true disables expiry in this verification call. If the token is only inspected here and a later verify enforces expiry, the risk may be limited; otherwise a stolen token never stops working.',
                 fix: 'Remove ignoreExpiration and keep short expiry times with a refresh flow.',
               })
             );
@@ -165,19 +331,40 @@ function createTests(h) {
               })
             );
           }
-          if (JWT_VERIFY_RE.test(line) && !/algorithms/.test(windowText(item.file, item.index, item.index + 6))) {
+          if (JWT_VERIFY_RE.test(line) && !/algorithms/.test(windowText(item.file, item.index, item.index + 10))) {
+            const fn = enclosingFunctionName(item.file, item.index);
+            const utilityFile =
+              /(?:^|\/)(?:utils?|helpers?|lib)\//.test(item.file.rel) ||
+              /\.(?:util|utils|helper)\.[cm]?[jt]sx?$/i.test(item.file.rel);
+            if (fn && utilityFile && !isFunctionReferenced(ctx, fn, item.file)) {
+              unusedHelpers.push(fn + ' (' + item.file.rel + ')');
+              continue;
+            }
             findings.push(
               at(item, {
                 severity: 'medium',
                 confidence: 'review',
                 title: 'jwt.verify does not pin the allowed algorithms',
-                detail: 'Without a pinned list, algorithm confusion attacks are possible. If the algorithm is pinned in a shared config, this is safe.',
+                detail:
+                  'Without a pinned list, algorithm confusion attacks are possible when the same key is used with different algorithms. If the algorithm is pinned in shared config, or only one symmetric secret is used, this is hardening rather than a confirmed flaw.' +
+                  (fn ? ' This call is inside ' + fn + '().' : ''),
                 fix: 'Pass { algorithms: ["HS256"] } (or your algorithm) to the verify call.',
               })
             );
           }
         }
-        return outcome(findings);
+        const result = outcome(findings);
+        if (unusedHelpers.length) {
+          const count = findings.length
+            ? findings.length + ' finding' + (findings.length === 1 ? '' : 's') + '. '
+            : '';
+          result.reason =
+            count +
+            'Ignored jwt.verify in unreferenced helper ' +
+            unusedHelpers.join(', ') +
+            ' because no code in the scanned source calls it.';
+        }
+        return result;
       },
     },
     {
@@ -195,14 +382,43 @@ function createTests(h) {
         const findings = [];
         for (const item of codeLines(ctx)) {
           if (!TLS_RES.some((re) => re.test(item.line))) continue;
-          findings.push(
-            at(item, {
-              severity: 'medium',
-              title: 'TLS certificate verification is switched off',
-              detail: 'Connections made with this setting accept forged certificates.',
-              fix: 'Remove the override and trust the right certificate authority instead (for example with the ca option).',
-            })
-          );
+          const info = tlsFindingContext(item);
+          const evidence = findTlsConfigEvidence(ctx, info.envNames);
+          const active = evidence.filter((e) => !e.sample);
+          const samples = evidence.filter((e) => e.sample);
+          let title = 'TLS certificate verification is switched off';
+          let detail = 'Connections made with this setting accept forged certificates.';
+          let confidence = 'confirmed';
+          let fix = 'Remove the override and trust the right certificate authority instead (for example with the ca option).';
+          if (info.condition) {
+            const condition = info.condition.replace(/\s+/g, ' ').slice(0, 140);
+            title = active.length
+              ? 'TLS certificate verification is disabled by deployment config'
+              : 'TLS certificate verification can be disabled by configuration';
+            detail =
+              'This line turns off certificate checks only when `' +
+              condition +
+              '` is true' +
+              (info.envNames.length ? ' (via ' + info.envNames.join(', ') + ')' : '') +
+              '. It is an opt-in escape hatch, not an unconditional disable.';
+            if (active.length) {
+              detail += ' The scanned deployment config enables it at ' + active[0].rel + ':' + active[0].line + '.';
+            } else if (samples.length) {
+              detail += ' A sample or example config mentions it; check that production does not enable it.';
+            } else {
+              detail += ' No deployment config in the scanned files enables it.';
+            }
+            confidence = active.length ? 'confirmed' : 'review';
+            fix = 'Remove this opt-out, or limit it to a trusted development environment. Trust the correct CA bundle instead of disabling rejectUnauthorized.';
+          } else if (info.envNames.length) {
+            title = 'TLS certificate verification is disabled by configuration';
+            detail =
+              'This code disables certificate checks when it runs using ' +
+              info.envNames.join(', ') +
+              '. Connections made with this setting accept forged certificates.';
+            if (active.length) detail += ' The scanned config sets it at ' + active[0].rel + ':' + active[0].line + '.';
+          }
+          findings.push(at(item, { severity: 'medium', confidence, title, detail, fix }));
         }
         return outcome(findings);
       },
@@ -222,7 +438,7 @@ function createTests(h) {
         const findings = [];
         for (const item of codeLines(ctx)) {
           if (!RANDOM_RE.test(item.line)) continue;
-          if (!WORD_RE.test(windowText(item.file, item.index - 1, item.index + 1))) continue;
+          if (!WORD_RE.test(windowText(item.file, item.index - 5, item.index + 5))) continue;
           findings.push(
             at(item, {
               severity: 'medium',
@@ -251,40 +467,44 @@ function createTests(h) {
         for (const item of codeLines(ctx)) {
           const line = item.line;
           if (COOKIE_CALL_RE.test(line) && !COOKIE_DEF_RE.test(line)) {
-            const win = windowText(item.file, item.index, item.index + 12);
-            const missing = COOKIE_FLAGS.filter((f) => !f.re.test(win)).map((f) => f.name);
+            const optionsText = cookieOptionsText(item.file, item.index);
+            const secureFalse = SECURE_FALSE_RE.test(optionsText);
+            const missing = COOKIE_FLAGS.filter((name) => !optionEnabled(optionsText, name) && !(name === 'secure' && secureFalse));
             if (missing.length) {
               findings.push(
                 at(item, {
                   severity: SESSION_NAME_RE.test(line) ? 'medium' : 'low',
                   confidence: 'review',
                   title: 'Cookie set without ' + missing.join(', '),
-                  detail: 'The options were not found next to this call. If they are built elsewhere, this may be a false alarm.',
+                  detail: optionsText
+                    ? 'The cookie options for this call were inspected, including local helper functions. Flags set to false do not count.'
+                    : 'The options were not found next to this call. If they are built elsewhere, this may be a false alarm.',
                   fix: 'Pass { httpOnly: true, secure: true, sameSite: "lax" } to every cookie that carries a session.',
                 })
               );
             }
-          }
-          if (SAMESITE_NONE_RE.test(line) && !/\bsecure\s*:\s*true/.test(windowText(item.file, item.index - 6, item.index + 6))) {
-            findings.push(
-              at(item, {
-                severity: 'medium',
-                title: 'SameSite=None cookie without Secure',
-                detail: 'Browsers reject SameSite=None cookies that are not Secure, and the cookie is exposed over plain http.',
-                fix: 'Set secure: true together with sameSite: "none", or use "lax".',
-              })
-            );
-          }
-          if (SECURE_FALSE_RE.test(line) && /cookie|session/i.test(windowText(item.file, item.index - 6, item.index + 6))) {
-            findings.push(
-              at(item, {
-                severity: 'medium',
-                confidence: 'review',
-                title: 'Cookie is configured with secure: false',
-                detail: 'The cookie is sent over plain http. This is fine only for local development.',
-                fix: 'Use secure: process.env.NODE_ENV === "production" so production always sends it over https only.',
-              })
-            );
+            const sameSiteValue = optionValue(optionsText, 'sameSite');
+            if (/\bnone\b/i.test(sameSiteValue) && !optionEnabled(optionsText, 'secure')) {
+              findings.push(
+                at(item, {
+                  severity: 'medium',
+                  title: 'SameSite=None cookie without Secure',
+                  detail: 'Browsers reject SameSite=None cookies that are not Secure, and the cookie is exposed over plain http.',
+                  fix: 'Set secure: true together with sameSite: "none", or use "lax".',
+                })
+              );
+            }
+            if (secureFalse) {
+              findings.push(
+                at(item, {
+                  severity: 'medium',
+                  confidence: 'review',
+                  title: 'Cookie is configured with secure: false',
+                  detail: 'The cookie is sent over plain http. This is fine only for local development.',
+                  fix: 'Use secure: process.env.NODE_ENV === "production" so production always sends it over https only.',
+                })
+              );
+            }
           }
         }
         for (const file of ctx.corpus) {
@@ -444,14 +664,33 @@ function createTests(h) {
       why: 'Public source maps hand over your original, readable source code.',
       fixTitle: 'Stop publishing source maps',
       run: async (ctx) => {
-        const scriptRe = /<script[^>]+src=["']([^"']+?\.js)(?:\?[^"']*)?["']/gi;
+        const scriptRe = /<script[^>]+src=["']([^"']+?\.(?:[cm]?js|jsx|tsx?))(?:\?[^"']*)?(?:#[^"']*)?["']/gi;
         const srcs = [];
+        const seen = new Set();
+        const addScript = (src) => {
+          const value = String(src || '').trim();
+          if (!value || srcs.length >= 8) return;
+          let abs;
+          try {
+            abs = new URL(value, ctx.net.base);
+          } catch (e) {
+            return;
+          }
+          if (abs.host !== ctx.net.base.host) return;
+          const key = abs.pathname + abs.search;
+          if (seen.has(key)) return;
+          seen.add(key);
+          srcs.push(key);
+        };
+        for (const item of (ctx.crawl && ctx.crawl.scripts) || []) {
+          if (item && item.src && !item.external) addScript(item.src);
+        }
         for (const m of String(ctx.net.root.body || '').matchAll(scriptRe)) {
-          if (srcs.length >= 4) break;
-          srcs.push(m[1]);
+          addScript(m[1]);
         }
         if (!srcs.length) return na('No script files were found on the home page.');
         const findings = [];
+        let checked = 0;
         for (const src of srcs) {
           let abs;
           try {
@@ -460,6 +699,8 @@ function createTests(h) {
             continue;
           }
           if (abs.host !== ctx.net.base.host) continue;
+          if (INTERNAL_ASSET_RE.test(abs.pathname)) continue;
+          checked += 1;
           let res;
           try {
             res = await ctx.net.client.request(abs.pathname + '.map');
@@ -478,6 +719,7 @@ function createTests(h) {
             );
           }
         }
+        if (!checked) return na('Only framework-internal or cross-origin scripts were found on the home page, so application source maps were not checked.');
         return outcome(findings);
       },
     },
