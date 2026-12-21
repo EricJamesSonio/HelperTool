@@ -5,7 +5,7 @@ const path = require('path');
 
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte-kit', 'vendor',
-  '.venv', 'venv', '__pycache__', 'target', 'bin', 'obj', '.idea', '.vscode', 'tests', 'test', 'fixtures', 'docs',
+  '.venv', 'venv', '__pycache__', 'target', 'bin', 'obj', '.idea', '.vscode', 'tests', 'test', 'fixtures', 'docs', 'app-profile',
 ]);
 const MAX_SCAN_FILES = 1200;
 const MAX_SCAN_DEPTH = 4;

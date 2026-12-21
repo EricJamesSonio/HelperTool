@@ -17,6 +17,7 @@ const LIB_SIGNALS = [
   ['@auth/core', 'auth.js'],
   ['better-auth', 'better-auth'],
   ['lucia', 'lucia'],
+  ['@nestjs/jwt', '@nestjs/jwt'],
   ['passport', 'passport'],
   ['express-session', 'express-session'],
   ['cookie-session', 'cookie-session'],
@@ -30,6 +31,18 @@ const LIB_SIGNALS = [
   ['@supabase/supabase-js', 'supabase-auth'],
   ['firebase', 'firebase-auth'],
   ['firebase-admin', 'firebase-auth'],
+];
+
+const JWT_LIBS = [
+  'jsonwebtoken',
+  'jose',
+  '@nestjs/jwt',
+  'jwt-simple',
+  'njwt',
+  'fast-jwt',
+  'express-jwt',
+  '@fastify/jwt',
+  'passport-jwt',
 ];
 
 function detect(repoPath) {
@@ -63,7 +76,7 @@ function detect(repoPath) {
   let mechanism = 'none-found';
   if (library === 'next-auth' || library === 'auth.js') mechanism = 'session-or-jwt-cookie';
   else if (library === 'clerk' || library === 'auth0' || library === 'supabase-auth' || library === 'firebase-auth') mechanism = 'third-party-provider';
-  else if (has('jsonwebtoken') || has('jose')) mechanism = 'jwt';
+  else if (JWT_LIBS.some(has)) mechanism = 'jwt';
   else if (has('express-session') || has('cookie-session') || library === 'passport') mechanism = 'session-cookie';
   else if (authEnvKeys.length) mechanism = 'jwt';
 
