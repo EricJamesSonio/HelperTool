@@ -97,6 +97,49 @@ describe('mass-assignment', () => {
     const out = await byId('mass-assignment').run(ctxOf({ 'users.ts': source }));
     assert.equal(out.status, 'pass');
   });
+
+  it('suppresses a controller body protected by a strict route schema', async () => {
+    const files = {
+      'records/records.controller.js': [
+        'const create = asyncHandler(async (req, res) => {',
+        '  const row = await service.create(req.body, req.user);',
+        '});',
+      ].join('\n'),
+      'records/records.router.js':
+        "router.post('/', authenticate, validate({ body: createSchema }), controller.create);",
+      'records/records.schema.js': 'const createSchema = z.object({ name: z.string() }).strict();',
+    };
+    const out = await byId('mass-assignment').run(ctxOf(files));
+    assert.equal(out.status, 'pass');
+  });
+
+  it('keeps the finding when the route schema allows unknown keys', async () => {
+    const files = {
+      'records/records.controller.js': [
+        'const create = asyncHandler(async (req, res) => {',
+        '  const row = await service.create(req.body, req.user);',
+        '});',
+      ].join('\n'),
+      'records/records.router.js':
+        "router.post('/', authenticate, validate({ body: createSchema }), controller.create);",
+      'records/records.schema.js': 'const createSchema = z.object({ name: z.string() }).passthrough();',
+    };
+    const out = await byId('mass-assignment').run(ctxOf(files));
+    assert.equal(out.findings.length, 1);
+  });
+
+  it('suppresses an unreferenced controller handler', async () => {
+    const files = {
+      'consultations/consultations.controller.js': [
+        'const updateConsultationRecord = asyncHandler(async (req, res) => {',
+        '  const row = await service.update(req.params.id, req.body, req.user);',
+        '});',
+      ].join('\n'),
+      'consultations/consultations.router.js': "router.get('/patients', authenticate, controller.list);",
+    };
+    const out = await byId('mass-assignment').run(ctxOf(files));
+    assert.equal(out.status, 'pass');
+  });
 });
 
 describe('ssrf', () => {

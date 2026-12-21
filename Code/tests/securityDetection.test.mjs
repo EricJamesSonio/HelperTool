@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { detectStack, projectRoots } = require('../services/security/engine.js');
 const { runAudit } = require('../services/security/audit.js');
+const authDetector = require('../services/security/detect/authDetector.js');
 
 function makeRepo(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-detect-'));
@@ -147,4 +148,46 @@ test('runAudit makes live checks not applicable for Electron and skips them for 
   const webDynHeaders = webReport.tests.find((item) => item.id === 'dyn-headers');
   assert.equal(webDynHeaders.status, 'skip');
   assert.match(webDynHeaders.reason, /No target URL was found/);
+});
+
+test('NestJS JWT with passport is detected as JWT auth', (t) => {
+  const root = makeRepo({
+    'package.json': JSON.stringify({
+      dependencies: {
+        '@nestjs/jwt': '^10.0.0',
+        passport: '^0.7.0',
+        'passport-jwt': '^4.0.0',
+      },
+    }),
+  });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const auth = authDetector.detect(root);
+  assert.equal(auth.mechanism, 'jwt');
+  assert.equal(auth.library, '@nestjs/jwt');
+});
+
+test('runAudit records a failed backend start and matches the backend failure', async (t) => {
+  const root = makeMonorepo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const profile = detectStack(root);
+  const report = await runAudit({
+    repoPath: root,
+    profile,
+    settings: { targetUrl: '', safeMode: true, confirmedHosts: [] },
+    extraOrigins: [],
+    launch: {
+      started: [
+        { label: 'frontend', command: 'npm run dev', url: '' },
+        { label: 'backend', command: 'npm run dev', url: '' },
+      ],
+      failures: [
+        '"npm run dev" in frontend stopped early.',
+        '"npm run dev" in backend stopped early.',
+      ],
+    },
+  });
+  const item = report.notCovered.find((entry) => /Backend live checks/.test(entry.title));
+  assert.ok(item);
+  assert.match(item.reason, /in backend stopped early/);
+  assert.ok(!/in frontend/.test(item.reason));
 });

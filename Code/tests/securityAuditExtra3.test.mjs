@@ -239,6 +239,65 @@ describe('upload-hardening', () => {
     const out = await byId('upload-hardening').run(ctxOf({ 'up.js': 'const target = path.join(dir, path.basename(file.originalname));' }));
     assert.equal(out.status, 'pass');
   });
+
+  it('describes Nests module multer settings, auth decorators and memory storage', async () => {
+    const files = {
+      'student.controller.ts': [
+        "@Controller('students')",
+        'export class StudentController {',
+        "  @Post('import')",
+        "  @Roles('admin')",
+        '  @AdminOnly()',
+        "  @UseInterceptors(FileInterceptor('file'))",
+        '  importStudents() {}',
+        '}',
+      ].join('\n'),
+      'student.module.ts': [
+        '@Module({',
+        '  imports: [MulterModule.register({ storage: memoryStorage() })],',
+        '})',
+        'export class StudentModule {}',
+      ].join('\n'),
+    };
+    const out = await byId('upload-hardening').run(ctxOf(files));
+    assert.equal(out.status, 'review');
+    const item = out.findings.find((f) => /Upload interceptor has no/.test(f.title));
+    assert.ok(item);
+    assert.equal(item.severity, 'low');
+    assert.match(item.detail, /@Roles/);
+    assert.match(item.detail, /@AdminOnly/);
+    assert.match(item.detail, /memoryStorage/);
+  });
+
+  it('passes a Nest interceptor when the module sets limits and a filter', async () => {
+    const files = {
+      'student.controller.ts': ["@UseInterceptors(FileInterceptor('file'))", 'importStudents() {}'].join('\n'),
+      'student.module.ts': ['MulterModule.register({', '  limits: { fileSize: 1024 },', '  fileFilter,', '})'].join('\n'),
+    };
+    const out = await byId('upload-hardening').run(ctxOf(files));
+    assert.equal(out.status, 'pass');
+  });
+
+  it('does not borrow auth decorators from the previous method', async () => {
+    const source = [
+      'class C {',
+      "  @Roles('admin')",
+      "  @Get('one')",
+      '  one() {',
+      '    return 1;',
+      '  }',
+      '',
+      "  @UseInterceptors(FileInterceptor('file'))",
+      "  @Post('upload')",
+      '  upload() {}',
+      '}',
+    ].join('\n');
+    const out = await byId('upload-hardening').run(ctxOf({ 'a.controller.ts': source }));
+    const item = out.findings.find((f) => /Upload interceptor has no/.test(f.title));
+    assert.ok(item);
+    assert.equal(item.severity, 'medium');
+    assert.ok(!item.detail.includes('@Roles'));
+  });
 });
 
 describe('csrf-protection', () => {
@@ -272,5 +331,27 @@ describe('csrf-protection', () => {
     const out = await byId('csrf-protection').run(ctxOf({ 'a.js': "res.cookie('s', id);" }, { mechanism: 'session-cookie' }));
     assert.equal(out.status, 'review');
     assert.equal(out.findings[0].severity, 'medium');
+  });
+
+  it('is not applicable for JWT Bearer calls plus a refresh cookie', async () => {
+    const files = {
+      'api.ts': 'headers.Authorization = `Bearer ${token}`;',
+      'auth.controller.ts': "res.cookie('refresh_token', token, { httpOnly: true, secure: true, sameSite: 'strict' });",
+    };
+    const out = await byId('csrf-protection').run(ctxOf(files, { mechanism: 'session-or-jwt-cookie' }));
+    assert.equal(out.status, 'na');
+    assert.match(out.reason, /JWT Bearer header/);
+  });
+
+  it('reads SameSite lax from a resolved cookie helper', async () => {
+    const source = [
+      "const isProd = process.env.NODE_ENV === 'production';",
+      'function options() { return { sameSite: isProd ? "none" : "lax" }; }',
+      "res.cookie('session', id, options());",
+    ].join('\n');
+    const out = await byId('csrf-protection').run(ctxOf({ 'a.js': source }, { mechanism: 'session-cookie' }));
+    assert.equal(out.status, 'review');
+    assert.equal(out.findings[0].severity, 'low');
+    assert.match(out.findings[0].title, /SameSite/);
   });
 });

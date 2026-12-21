@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { createTests, _internals } = require('../services/security/auditExtra4.js');
-const { parseAuditOutput, pickManager, createHistoryParser } = _internals;
+const { parseAuditOutput, pickManager, createHistoryParser, historicalContent } = _internals;
 
 const FAKE_AWS = 'AKIA' + 'IOSFODNN7EXAMPLE';
 
@@ -32,7 +32,7 @@ const helpers = {
   killTree: (child) => child.kill(),
   npmEnv: () => Object.assign({}, process.env),
   classifyNpmFailure: (raw) => ({ code: 'tooling', message: String(raw || '') }),
-  sensitiveRe: /(?:^|\/)(?:\.env(?:\.(?!example$)[^/]+)?|credentials\.json|[^/]+\.pem)$/i,
+  sensitiveRe: /(?:^|\/)(?:\.env(?!(?:[^/]*\.)?(?:example|sample|template|dist)$)(?:\.[^/]+)?|credentials\.json|[^/]+\.pem)$/i,
   testPathRe: /(?:^|\/)(?:tests?|__tests__|fixtures|spec|e2e|mocks?)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i,
   skipFileRe: /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$|bundle|\.min\.|\.map$/i,
 };
@@ -171,6 +171,20 @@ describe('history parser', () => {
     parser.end();
     assert.equal(hits.length, 1);
   });
+
+  it('reads full history so unmerged removed files can be inspected', () => {
+    const calls = [];
+    const fake = {
+      git: (repoPath, args) => {
+        calls.push(args);
+        if (args[0] === 'show') return 'NEXT_PUBLIC_API_URL=http://localhost:3000\n';
+        return 'abc1234\n';
+      },
+    };
+    const content = historicalContent(fake, 'repo', 'frontend/.env.local');
+    assert.match(content, /NEXT_PUBLIC_API_URL/);
+    assert.ok(calls[0].includes('--full-history'));
+  });
 });
 
 const gitOk = spawnSync('git', ['--version']).status === 0;
@@ -214,7 +228,7 @@ describe('git-history-secrets', { skip: !gitOk }, () => {
   it('finds a removed key and a removed .env without printing the key', async () => {
     const dir = makeRepo();
     fs.writeFileSync(path.join(dir, 'src', 'config.js'), "const key = '" + FAKE_AWS + "';\n");
-    fs.writeFileSync(path.join(dir, '.env'), 'X=1\n');
+    fs.writeFileSync(path.join(dir, '.env'), 'JWT_SECRET=supersecretvalue123\n');
     commit(dir, 'add secrets');
     fs.writeFileSync(path.join(dir, 'src', 'config.js'), 'const key = process.env.AWS_KEY;\n');
     run(dir, ['rm', '-q', '.env']);
@@ -233,9 +247,45 @@ describe('git-history-secrets', { skip: !gitOk }, () => {
     assert.equal(aws.file, 'src/config.js');
     assert.ok(!aws.evidence.includes(FAKE_AWS));
 
-    const env = out.findings.find((f) => /\.env was committed/.test(f.title));
+    const env = out.findings.find((f) => /\.env was committed in the past with sensitive settings/.test(f.title));
     assert.ok(env);
-    assert.equal(env.confidence, 'review');
+    assert.equal(env.confidence, 'confirmed');
+    assert.match(env.evidence, /JWT_SECRET/);
+    assert.ok(!env.evidence.includes('supersecretvalue123'));
+    assert.ok(!env.detail.includes('supersecretvalue123'));
+  });
+
+  it('ignores a removed env file that only held public variables', async () => {
+    const dir = makeRepo();
+    fs.writeFileSync(path.join(dir, '.env.local'), 'NEXT_PUBLIC_API_URL=http://localhost:5000\nFOO=bar\n');
+    commit(dir, 'add public env');
+    run(dir, ['rm', '-q', '.env.local']);
+    commit(dir, 'remove public env');
+
+    const out = await byId('git-history-secrets').run({ repoPath: dir, corpus: [], say: () => {} });
+    assert.equal(out.status, 'pass');
+    assert.match(out.reason, /only public or non-secret variables/);
+  });
+
+  it('reports sensitive keys in a removed JSON file without printing values', async () => {
+    const dir = makeRepo();
+    fs.writeFileSync(
+      path.join(dir, 'credentials.json'),
+      JSON.stringify({ apiKey: 'real-api-value-123', clientSecret: 'real-secret-value-456' }, null, 2)
+    );
+    commit(dir, 'add credentials');
+    run(dir, ['rm', '-q', 'credentials.json']);
+    commit(dir, 'remove credentials');
+
+    const out = await byId('git-history-secrets').run({ repoPath: dir, corpus: [], say: () => {} });
+    const item = out.findings.find((f) => /credentials\.json was committed in the past with secret material/.test(f.title));
+    assert.ok(item);
+    assert.equal(item.confidence, 'confirmed');
+    assert.match(item.evidence, /apiKey/);
+    assert.match(item.evidence, /clientSecret/);
+    const printed = JSON.stringify(item);
+    assert.ok(!printed.includes('real-api-value-123'));
+    assert.ok(!printed.includes('real-secret-value-456'));
   });
 
   it('leaves out a key that is still in the current source', async () => {

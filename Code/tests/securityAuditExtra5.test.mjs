@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { createTests } = require('../services/security/auditExtra5.js');
+const { createTests: createApiServerTests } = require('../services/security/auditExtra6.js');
 
 const helpers = {
   finding: (d) => Object.assign({ severity: 'medium', confidence: 'confirmed' }, d),
@@ -225,5 +226,39 @@ describe('automation-hygiene', () => {
       )
     );
     assert.equal(out.status, 'pass');
+  });
+});
+
+describe('dyn-api-server', () => {
+  const apiTests = createApiServerTests(
+    Object.assign({}, helpers, {
+      makeClient: () => null,
+      errorSignatures: [],
+    })
+  );
+  const test = apiTests.find((item) => item.id === 'dyn-api-server');
+
+  it('skips when the backend was expected but did not answer', async () => {
+    const out = await test.run({
+      profile: { frontend: { framework: 'unknown' }, backend: { framework: 'nestjs' } },
+      say: () => {},
+      net: { base: new URL('http://localhost:3000') },
+      crawl: { origins: [] },
+      backendUnavailable: '"npm run dev" in backend stopped early.',
+    });
+    assert.equal(out.status, 'skip');
+    assert.match(out.reason, /backend was expected but did not answer/);
+    assert.match(out.reason, /in backend stopped early/);
+  });
+
+  it('is not applicable without a separate API origin when the backend is fine', async () => {
+    const out = await test.run({
+      profile: { frontend: { framework: 'unknown' }, backend: { framework: 'unknown' } },
+      say: () => {},
+      net: { base: new URL('http://localhost:3000') },
+      crawl: { origins: [] },
+      backendUnavailable: '',
+    });
+    assert.equal(out.status, 'na');
   });
 });

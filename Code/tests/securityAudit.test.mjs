@@ -4,7 +4,16 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { _internals } = require('../services/security/audit.js');
-const { scanPrismaRawCalls, scanCors, classifyNpmFailure } = _internals;
+const {
+  scanPrismaRawCalls,
+  scanCors,
+  classifyNpmFailure,
+  failedBackendStart,
+  templateInterpolationsAreSafe,
+  markupIsSanitized,
+  sensitiveRe,
+} = _internals;
+const auditCrawl = require('../services/security/auditCrawl.js');
 function ctxOf(files, mechanism = 'jwt') {
   return {
     profile: { auth: { mechanism } },
@@ -59,6 +68,61 @@ describe('Prisma raw-query analysis', () => {
     assert.equal(out.length, 1);
     assert.equal(out[0].confidence, 'review');
   });
+
+  it('ignores a template that only interpolates a checked number', () => {
+    const source = 'await tx.$executeRawUnsafe(`UPDATE x SET n = ${Number(items.length)} WHERE id = $1`, id);';
+    const out = scanPrismaRawCalls(ctxOf({ 'safe.ts': source }));
+    assert.equal(out.length, 0);
+    assert.equal(templateInterpolationsAreSafe('SELECT * FROM x LIMIT ${Number(items.length)}'), true);
+    assert.equal(templateInterpolationsAreSafe('SELECT * FROM x WHERE id = ${userId}'), false);
+  });
+});
+
+describe('secret file matching', () => {
+  it('ignores example and sample env files', () => {
+    for (const name of [
+      '.env.example',
+      '.env.sample',
+      '.env.template',
+      '.env.dist',
+      '.env.production.example',
+      '.env.test.example',
+      '.env.local.example',
+      '.env.production.sample',
+    ]) {
+      assert.equal(sensitiveRe.test(name), false, name);
+    }
+    for (const name of ['.env', '.env.local', '.env.production']) {
+      assert.equal(sensitiveRe.test(name), true, name);
+    }
+  });
+});
+
+describe('markup sanitizer detection', () => {
+  it('suppresses dangerouslySetInnerHTML only when the HTML is sanitized', () => {
+    const file = {
+      lines: [
+        'const legacyFormHtml = useMemo(',
+        '  () => sanitizePatientFormHtml(formValue),',
+        '  [formValue]',
+        ');',
+      ],
+    };
+    assert.equal(
+      markupIsSanitized('<div dangerouslySetInnerHTML={{ __html: legacyFormHtml }} />', file),
+      true
+    );
+    assert.equal(
+      markupIsSanitized('<div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />', null),
+      true
+    );
+    assert.equal(
+      markupIsSanitized('<div dangerouslySetInnerHTML={{ __html: legacyFormHtml }} />', {
+        lines: ['const legacyFormHtml = formValue;'],
+      }),
+      false
+    );
+  });
 });
 
 describe('npm audit failures', () => {
@@ -109,5 +173,74 @@ describe('CORS analysis', () => {
     const out = scanCors(ctxOf({ 'main.ts': source }));
     assert.equal(out.length, 1);
     assert.equal(out[0].severity, 'medium');
+  });
+});
+
+describe('backend launch failure', () => {
+  const profile = { backend: { framework: 'nestjs' } };
+
+  it('matches the backend failure when frontend used the same command', () => {
+    const out = failedBackendStart(profile, {
+      started: [
+        { label: 'frontend', command: 'npm run dev', url: '' },
+        { label: 'backend', command: 'npm run dev', url: '' },
+      ],
+      failures: [
+        '"npm run dev" in frontend stopped early.',
+        '"npm run dev" in backend stopped early.',
+      ],
+    });
+    assert.ok(out);
+    assert.equal(out.label, 'backend');
+    assert.match(out.failure, /in backend stopped early/);
+    assert.ok(!/in frontend/.test(out.failure));
+  });
+
+  it('returns null when the backend answered', () => {
+    const out = failedBackendStart(profile, {
+      started: [{ label: 'backend', command: 'npm run dev', url: 'http://localhost:5000' }],
+      failures: [],
+    });
+    assert.equal(out, null);
+  });
+
+  it('returns null when no backend framework was detected', () => {
+    const out = failedBackendStart(
+      { backend: { framework: 'unknown' } },
+      {
+        started: [{ label: 'backend', command: 'npm run dev', url: '' }],
+        failures: ['"npm run dev" in backend stopped early.'],
+      }
+    );
+    assert.equal(out, null);
+  });
+});
+
+describe('crawl endpoint filtering', () => {
+  const { isInternalEndpoint } = auditCrawl._internals;
+
+  it('recognises framework-internal paths but keeps application APIs', () => {
+    assert.equal(isInternalEndpoint('http://localhost:3000/__nextjs_source-map'), true);
+    assert.equal(isInternalEndpoint('http://localhost:3000/_next/static/chunks/app.js'), true);
+    assert.equal(isInternalEndpoint('http://localhost:3000/@vite/client'), true);
+    assert.equal(isInternalEndpoint('http://localhost:3000/api/users'), false);
+    assert.equal(isInternalEndpoint('http://localhost:5000/graphql'), false);
+  });
+
+  it('skips API exposure when the expected backend did not answer', async () => {
+    const tests = auditCrawl.createTests({
+      finding: (d) => Object.assign({ severity: 'medium', confidence: 'confirmed' }, d),
+      outcome: (findings) => ({ status: findings.length ? 'fail' : 'pass', findings }),
+      skip: (reason) => ({ status: 'skip', reason, findings: [] }),
+      na: (reason) => ({ status: 'na', reason, findings: [] }),
+      headerFix: (profile, name) => name,
+    });
+    const test = tests.find((item) => item.id === 'crawl-api-exposure');
+    const out = await test.run({
+      crawl: { endpoints: [] },
+      backendUnavailable: '"npm run dev" in backend stopped early.',
+    });
+    assert.equal(out.status, 'skip');
+    assert.match(out.reason, /backend was expected but did not answer/);
   });
 });
