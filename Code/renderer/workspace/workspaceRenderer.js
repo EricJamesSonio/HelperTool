@@ -24,6 +24,8 @@ import { LOG_RETENTION_DAYS }    from './workspaceStore.js';
 import { BOARD_STATUSES, BOARD_LABELS, BOARD_COLORS, getBoardProjects,
 moveProjectOnBoard, setProjectBoardStatus,
 setProjectBoardNote }                                  from './projectManager.js';
+import { loadAll, flushSave } from './workspaceStore.js';
+
 
 
 
@@ -150,6 +152,8 @@ function _renderNavbar() {
         <button class="workspace-nav-chip" data-goto="projects">${ICON_PROJECTS} Projects</button>
         <button class="workspace-nav-chip" data-goto="workers">${ICON_WORKERS} Workers</button>
         <button class="workspace-nav-chip" data-goto="logs">${ICON_LOGS} Logs</button>
+        <button class="workspace-nav-chip" data-backup="export" title="Export workspace, secrets and notes to one backup file">${ICON_UP} Export</button>
+        <button class="workspace-nav-chip" data-backup="import" title="Import a backup file exported from this tool">${ICON_DOWN} Import</button>
       ` : ''}
       <button class="workspace-close-btn" id="wsCloseBtn">${ICON_REMOVE}</button>
     </div>
@@ -157,6 +161,9 @@ function _renderNavbar() {
 
   nav.querySelectorAll('[data-goto]').forEach(btn =>
     btn.addEventListener('click', () => { _view = btn.dataset.goto; render(); })
+  );
+  nav.querySelectorAll('[data-backup]').forEach(btn =>
+    btn.addEventListener('click', () => _runBackup(btn.dataset.backup))
   );
   nav.querySelector('#wsBackBtn')?.addEventListener('click', () => {
     if (_view === 'project-details') { _view = 'projects'; _selectedProject = null; }
@@ -179,6 +186,41 @@ function _getNavTitle() {
     default:               return 'Workspace';
   }
 }
+async function _runBackup(kind) {
+  try {
+    if (kind === 'export') {
+      const ok = await confirmDialog('The backup file contains your secrets in plain text. Keep it somewhere safe. Export now?');
+      if (!ok) return;
+      await flushSave();
+      const res = await window.electronAPI.workspaceExportBackup();
+      if (!res || res.canceled) return;
+      if (!res.ok) { alert('Export failed: ' + (res.error || 'unknown error')); return; }
+      const c = res.counts;
+      alert('Backup saved.\n\n' + c.projects + ' projects, ' + c.workers + ' workers, ' + c.tickets + ' tickets, '
+        + c.secrets + ' secrets, ' + c.notes + ' notes\n\n' + res.filePath);
+      return;
+    }
+
+    const ok = await confirmDialog('Import a backup file? Items are merged into what you have now. Items with the same id are replaced by the imported version.');
+    if (!ok) return;
+    const res = await window.electronAPI.workspaceImportBackup();
+    if (!res || res.canceled) return;
+    if (!res.ok) { alert('Import failed: ' + (res.error || 'unknown error')); return; }
+    await loadAll();
+    render();
+    const a = res.added;
+    let msg = 'Import finished.\n\nNew: ' + a.projects + ' projects, ' + a.workers + ' workers, ' + a.tickets + ' tickets, '
+      + a.secrets + ' secrets, ' + a.notes + ' notes';
+    if (res.passwordAdopted) msg += '\n\nThe Secret Holder password from the backup is now active.';
+    if (res.passwordKept) msg += '\n\nYou already had a Secret Holder password, so it was kept.';
+    msg += '\n\nIf the Secret Holder is open, lock and reopen it to see the imported items.';
+    alert(msg);
+  } catch (err) {
+    console.error('[Workspace] backup failed:', err);
+    alert('Backup action failed: ' + err.message);
+  }
+}
+
 
 // ─── Body dispatcher ──────────────────────────────────────────────────────────
 
