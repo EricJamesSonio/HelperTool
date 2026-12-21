@@ -81,8 +81,10 @@ const apitoolBridge = {
 };
 
 const workspaceBridge = {
-    workspaceGetAll:  ()      => ipcRenderer.invoke('workspaceGetAll'),
-    workspaceSaveAll: (data)  => ipcRenderer.invoke('workspaceSaveAll', data),
+    workspaceGetAll:        ()      => ipcRenderer.invoke('workspaceGetAll'),
+    workspaceSaveAll:       (data)  => ipcRenderer.invoke('workspaceSaveAll', data),
+    workspaceExportBackup:  ()      => ipcRenderer.invoke('workspaceExportBackup'),
+    workspaceImportBackup:  ()      => ipcRenderer.invoke('workspaceImportBackup'),
 };
 
 const gitBridge = {
