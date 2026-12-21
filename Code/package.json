@@ -60,8 +60,7 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "assets/icon.ico",
-      "signAndEditExecutable": false
+      "icon": "assets/es-code.ico"
     },
     "nsis": {
       "oneClick": false,
