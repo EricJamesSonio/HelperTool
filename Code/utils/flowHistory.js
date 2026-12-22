@@ -31,11 +31,26 @@ function load() {
 
 function save() {
     if (!storePath || !store) return;
-    try {
-        fs.writeFileSync(storePath, JSON.stringify(store), 'utf-8');
-    } catch (err) {
-        console.error('[FlowHistory] save failed:', err.message);
+    const write = () => {
+        save._t = null;
+        try {
+            fs.writeFileSync(storePath, JSON.stringify(store), 'utf-8');
+        } catch (err) {
+            console.error('[FlowHistory] save failed:', err.message);
+        }
+    };
+    if (!save._bound) {
+        save._bound = true;
+        process.on('exit', () => {
+            if (save._t) {
+                clearTimeout(save._t);
+                write();
+            }
+        });
     }
+    if (save._t) return;
+    save._t = setTimeout(write, 250);
+    if (save._t.unref) save._t.unref();
 }
 
 function repoKey(basePath) {

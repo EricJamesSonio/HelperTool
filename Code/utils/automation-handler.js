@@ -157,14 +157,26 @@ function createAutomationHandler(ctx) {
   }
 
   async function sendNext(ticket, payload) {
-    const command = Object.assign({}, payload, { commandId: crypto.randomBytes(16).toString('hex') });
+    const command = Object.assign({}, payload, {
+      commandId: crypto.randomBytes(16).toString('hex'),
+      delivery: 'paste',
+    });
     const images = Array.isArray(payload.images) ? payload.images : [];
-    const result = await client.post(
-      '/jobs/' + encodeURIComponent(ticket.id) + '/next',
-      command,
-      images.length ? { timeoutMs: 120000 } : undefined,
-    );
-    if (!result || result.ok !== true) throw new Error('researcher_next_failed');
+    if (ticket.passive) {
+      passiveCommands.set(ticket.id, command);
+    } else {
+      let weight = String(payload.text || '').length + String(payload.tree || '').length;
+      for (const file of Array.isArray(payload.files) ? payload.files : []) {
+        weight += String(file.content || '').length;
+      }
+      const heavy = images.length > 0 || weight > 150000;
+      const result = await client.post(
+        '/jobs/' + encodeURIComponent(ticket.id) + '/next',
+        command,
+        { timeoutMs: heavy ? 120000 : 30000 },
+      );
+      if (!result || result.ok !== true) throw new Error('researcher_next_failed');
+    }
     let title = 'Follow-up sent to browser';
     let text = '';
     if (payload.mode === 'send_files') {
@@ -306,44 +318,49 @@ function createAutomationHandler(ctx) {
   }
 
   async function readFiles(ticket, requestedPaths) {
-    const root = fs.realpathSync(ticket.repoPath);
+    const root = await fs.promises.realpath(ticket.repoPath);
     if (!docignore || typeof docignore.getIgnoreRules !== 'function') {
       throw new Error('docignore service is unavailable');
     }
     await docignore.getIgnoreRules(ticket.repoPath);
     const { isSensitivePath } = await import('../renderer/researcher/assist/protocol.mjs');
+    const reads = await Promise.all(requestedPaths.map(async (requested) => {
+      if (typeof requested !== 'string' || !requested.trim()) return null;
+      const rel = requested.replace(/[\\/]+/g, path.sep);
+      const abs = path.resolve(root, rel);
+      if (!within(root, abs)) return { requested, reason: 'outside_repo' };
+      if (isSensitivePath(requested) || docignore.isIgnored(abs, ticket.repoPath)) {
+        return { requested, reason: 'ignored' };
+      }
+      try {
+        const real = await fs.promises.realpath(abs);
+        const stat = await fs.promises.stat(real);
+        if (!within(root, real) || !stat.isFile() || stat.size > MAX_FILE_BYTES) {
+          return { requested, reason: 'not_readable' };
+        }
+        const content = await fs.promises.readFile(real, 'utf8');
+        return { requested, size: stat.size, content };
+      } catch {
+        return { requested, reason: 'not_found' };
+      }
+    }));
     const files = [];
     const missing = [];
     let totalBytes = 0;
-    for (const requested of requestedPaths) {
-      if (typeof requested !== 'string' || !requested.trim()) continue;
-      const rel = requested.replace(/[\\/]+/g, path.sep);
-      const abs = path.resolve(root, rel);
-      if (!within(root, abs)) {
-        missing.push({ path: requested, reason: 'outside_repo' });
+    for (const item of reads) {
+      if (!item) continue;
+      if (item.reason) {
+        missing.push({ path: item.requested, reason: item.reason });
         continue;
       }
-      if (isSensitivePath(requested) || docignore.isIgnored(abs, ticket.repoPath)) {
-        missing.push({ path: requested, reason: 'ignored' });
+      if (totalBytes + item.size > MAX_SEND_BYTES) {
+        missing.push({ path: item.requested, reason: 'send_limit' });
         continue;
       }
-      try {
-        const real = fs.realpathSync(abs);
-        const stat = fs.statSync(real);
-        if (!within(root, real) || !stat.isFile() || stat.size > MAX_FILE_BYTES) {
-          missing.push({ path: requested, reason: 'not_readable' });
-          continue;
-        }
-        if (totalBytes + stat.size > MAX_SEND_BYTES) {
-          missing.push({ path: requested, reason: 'send_limit' });
-          continue;
-        }
-        files.push({ path: requested.replace(/\\/g, '/'), content: fs.readFileSync(real, 'utf8') });
-        totalBytes += stat.size;
-      } catch {
-        missing.push({ path: requested, reason: 'not_found' });
-      }
+      files.push({ path: item.requested.replace(/\\/g, '/'), content: item.content });
+      totalBytes += item.size;
     }
+    passiveMissing.set(ticket.id, missing);
     return { files, missing };
   }
 
@@ -758,3 +775,20 @@ function createAutomationHandler(ctx) {
 }
 
 module.exports = { createAutomationHandler };
+const passiveCommands = new Map();
+const passiveMissing = new Map();
+
+function takePassiveCommand(ticketId) {
+  const command = passiveCommands.get(ticketId) || null;
+  passiveCommands.delete(ticketId);
+  return command;
+}
+
+function takePassiveMissing(ticketId) {
+  const missing = passiveMissing.get(ticketId) || [];
+  passiveMissing.delete(ticketId);
+  return missing;
+}
+
+module.exports.takePassiveCommand = takePassiveCommand;
+module.exports.takePassiveMissing = takePassiveMissing;

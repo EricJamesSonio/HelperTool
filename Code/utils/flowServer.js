@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const bridgeToken = require('./bridge-token');
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const MAX_BODY = 64 * 1024 * 1024;
 
 function json(res, code, payload) {
@@ -68,7 +68,7 @@ function createFlowServer(ctx) {
       const url = new URL(req.url, 'http://127.0.0.1');
 
       if (req.method === 'GET' && url.pathname === '/health') {
-        return json(res, 200, { ok: true, version: VERSION, bridge: 'helper/v1' });
+        return json(res, 200, { ok: true, version: VERSION, bridge: 'helper/v1', passive: 'v1' });
       }
 
       if (req.method === 'GET' && url.pathname === '/repos') {
@@ -77,6 +77,17 @@ function createFlowServer(ctx) {
 
       if (!tokenMatches(req.headers['x-local-token'], bridgeToken.getToken())) {
         return json(res, 401, { ok: false, reason: 'unauthorized', retryable: false, error: 'unauthorized' });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/passive/status') {
+        const passive = require('./passiveMode');
+        return json(res, 200, Object.assign({ ok: true }, passive.getStatus()));
+      }
+
+      if (req.method === 'POST' && url.pathname === '/passive/reply') {
+        const body = await readBody(req);
+        const passive = require('./passiveMode');
+        return json(res, 200, await passive.handleReply(body));
       }
 
       if (req.method === 'POST' && url.pathname === '/event') {
@@ -94,20 +105,19 @@ function createFlowServer(ctx) {
       if (req.method === 'POST' && url.pathname === '/read-files') {
         const body = await readBody(req);
         const { repoPath, paths } = body;
-        const files = [];
-        for (const p of Array.isArray(paths) ? paths : []) {
+        const root = path.resolve(repoPath);
+        const reads = await Promise.all((Array.isArray(paths) ? paths : []).map(async (p) => {
           try {
-            const root = path.resolve(repoPath);
             const abs = path.resolve(root, p);
-            if (abs !== root && abs.startsWith(root + path.sep)) {
-              const content = fs.readFileSync(abs, 'utf8');
-              files.push({ path: p, content });
-            }
+            if (abs === root || !abs.startsWith(root + path.sep)) return null;
+            const content = await fs.promises.readFile(abs, 'utf8');
+            return { path: p, content };
           } catch (err) {
             console.error('[flowServer] failed to read', p, err.message);
+            return null;
           }
-        }
-        return json(res, 200, { files });
+        }));
+        return json(res, 200, { files: reads.filter(Boolean) });
       }
 
       return json(res, 404, { ok: false, reason: 'not_found', retryable: false, error: 'not_found' });

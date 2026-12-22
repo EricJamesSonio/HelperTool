@@ -5,13 +5,18 @@ const path = require('path');
 
 const MAX_RECORDS = 500;
 const MAX_TIMELINE_ITEMS = 300;
-const MAX_TIMELINE_TEXT = 250000;
+const MAX_TIMELINE_TEXT = 60000;
+const WRITE_DELAY_MS = 120;
 const TERMINAL_STATES = new Set(['done', 'failed', 'cancelled']);
 let storePath = '';
 let tickets = null;
+let dirty = false;
+let writeTimer = null;
 
 function snapshot(ticket) {
-  return ticket ? JSON.parse(JSON.stringify(ticket)) : null;
+  if (!ticket) return null;
+  if (typeof structuredClone === 'function') return structuredClone(ticket);
+  return JSON.parse(JSON.stringify(ticket));
 }
 
 function appendTimeline(ticket, event) {
@@ -33,13 +38,37 @@ function appendTimeline(ticket, event) {
   return item;
 }
 
-function persist() {
+function writeNow() {
+  writeTimer = null;
+  dirty = false;
   if (!storePath || !tickets) return;
   const tmp = storePath + '.' + process.pid + '.tmp';
-  fs.mkdirSync(path.dirname(storePath), { recursive: true });
-  fs.writeFileSync(tmp, JSON.stringify({ tickets }, null, 2), 'utf8');
-  fs.renameSync(tmp, storePath);
+  try {
+    fs.mkdirSync(path.dirname(storePath), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify({ tickets }), 'utf8');
+    fs.renameSync(tmp, storePath);
+  } catch (err) {
+    console.error('[TicketStore] write failed:', err.message);
+  }
 }
+
+function persist() {
+  if (!storePath || !tickets) return;
+  dirty = true;
+  if (writeTimer) return;
+  writeTimer = setTimeout(writeNow, WRITE_DELAY_MS);
+  if (writeTimer.unref) writeTimer.unref();
+}
+
+function flush() {
+  if (writeTimer) {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+  }
+  if (dirty) writeNow();
+}
+
+process.on('exit', flush);
 
 function init(app) {
   if (tickets) return;
@@ -85,7 +114,7 @@ function create(input = {}) {
     throw new Error('repoPath, prompt and accountId are required');
   }
   const now = Date.now();
-  const title = String(input.prompt).trim().split(/\r?\n/)[0].slice(0, 100) || 'Automation task';
+  const title = String(input.title || String(input.prompt).trim().split(/\r?\n/)[0]).slice(0, 100) || 'Automation task';
   const images = Array.isArray(input.images)
     ? input.images.map((image) => ({
       name: String((image && image.name) || 'image'),
@@ -104,6 +133,7 @@ function create(input = {}) {
     skill: input.skill || '',
     accountId: input.accountId,
     serviceId: input.serviceId || '',
+    passive: input.passive === true,
     state: 'draft',
     round: 0,
     formatRetryCount: 0,
@@ -135,10 +165,13 @@ function get(id) {
   return snapshot(tickets.find((ticket) => ticket.id === id));
 }
 
-function list(filter = {}) {
+function list(...args) {
   requireInit();
+  const filter = args[0] || {};
+  const hidePassive = args.length === 0;
   return tickets
-    .filter((ticket) => (!filter.repoPath || ticket.repoPath === filter.repoPath)
+    .filter((ticket) => !(hidePassive && ticket.passive)
+      && (!filter.repoPath || ticket.repoPath === filter.repoPath)
       && (!filter.state || ticket.state === filter.state))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map(snapshot);
@@ -232,5 +265,5 @@ function markReverted(id, historyId) {
 }
 
 module.exports = {
-  init, create, get, list, update, transition, log, addTimeline, recordProcessedEvent, remove, markReviewed, markReverted,
+  init, create, get, list, update, transition, log, addTimeline, recordProcessedEvent, remove, markReviewed, markReverted, flush,
 };

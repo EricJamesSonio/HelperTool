@@ -40,3 +40,19 @@ async function buildAutomationPrompt(ticket) {
 }
 
 module.exports = { buildAutomationPrompt };
+async function buildPassivePrimer(repo) {
+  const token = repo.repoToken || repo.repoName;
+  return [
+    '<<<HELPER_PASSIVE repo=' + encodeURIComponent(token) + '>>>',
+    'Follow the code-output-strict skill for all HelperTool marker and code-output rules. This skill is available in this chat; do not restate or override it.',
+    'HelperTool watches this conversation and handles marked replies. Messages without a marker are normal conversation and are ignored.',
+    'This chat is bound to one repository.',
+    'Repository name: ' + repo.repoName,
+    'Repository root path: ' + repo.repoPath,
+    'Every marked reply must also include this exact line: repo=' + token,
+    'For file/codebase requests, place that line directly below the marker inside the code container. For output and review replies, place it directly after the marker.',
+    'Wait for my first task, then follow the code-output-strict skill.',
+  ].join('\n');
+}
+
+module.exports.buildPassivePrimer = buildPassivePrimer;
