@@ -1106,3 +1106,9 @@ contextBridge.exposeInMainWorld('ideDbAPI', {
     rows: (payload) => ipcRenderer.invoke('ideDb:rows', payload),
     query: (payload) => ipcRenderer.invoke('ideDb:query', payload),
 });
+contextBridge.exposeInMainWorld('automationPassiveAPI', {
+  get: () => ipcRenderer.invoke('automationPassive:get'),
+  set: (patch) => ipcRenderer.invoke('automationPassive:set', patch),
+  primer: (repoPath) => ipcRenderer.invoke('automationPassive:primer', { repoPath }),
+  clearBindings: () => ipcRenderer.invoke('automationPassive:clearBindings'),
+});

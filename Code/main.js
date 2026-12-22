@@ -782,3 +782,10 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   try { require('./ipc/pdfMaster_ipc.js').cleanup(); } catch (_) {}
 });
+app.whenReady().then(() => {
+  try {
+    require('./utils/passiveMode.js').registerIpc();
+  } catch (e) {
+    console.error('[IPC] Failed to register passive mode:', e);
+  }
+});
