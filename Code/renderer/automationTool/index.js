@@ -1,5 +1,6 @@
 import { createAutomationTicketsPanel } from '../app_manager/panels/panelFactory.js';
 import { render, refresh, setFocusedTicket, showNewTicket } from './ui.js';
+import { mountPassive } from './passive.js';
 
 let panel = null;
 let container = null;
@@ -25,6 +26,7 @@ export async function open(focusTicketId) {
   pendingNewTicket = false;
   panel.classList.add('open');
   const rendering = render(container, focusTicketId);
+  mountPassive(container).catch((err) => console.error('[Automation] Passive bar failed:', err));
   if (wantsNewTicket) showNewTicket();
   await rendering;
 }
