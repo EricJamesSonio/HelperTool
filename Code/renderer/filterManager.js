@@ -163,13 +163,15 @@ export function collectExtensions(tree, exts = new Set()) {
    ============================================================ */
 
 export function collectFolders(tree, folders = []) {
-    for (const node of tree) {
-        if (node.type === 'folder') {
-            folders.push({ name: node.name, path: node.path });
-            if (node.children?.length) collectFolders(node.children, folders);
+    const walk = (nodes) => {
+        for (const node of nodes) {
+            if (node.type === 'folder') {
+                folders.push({ name: node.name, path: node.path });
+                if (node.children?.length) walk(node.children);
+            }
         }
-    }
-    // Sort alphabetically by name (case-insensitive)
+    };
+    walk(tree);
     folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     return folders;
 }
@@ -202,10 +204,13 @@ function collectSubfolderPaths(tree, targetPath, result) {
 }
 
 function isInsideFolder(nodePath, folderPathSet) {
-    for (const fp of folderPathSet) {
-        if (nodePath === fp || nodePath.startsWith(fp + '\\') || nodePath.startsWith(fp + '/')) {
-            return true;
-        }
+    if (folderPathSet.size === 0) return false;
+    let current = nodePath;
+    while (current) {
+        if (folderPathSet.has(current)) return true;
+        const cut = Math.max(current.lastIndexOf('/'), current.lastIndexOf('\\'));
+        if (cut <= 0) return false;
+        current = current.slice(0, cut);
     }
     return false;
 }

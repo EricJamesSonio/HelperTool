@@ -130,17 +130,11 @@ function _updateHighlightsForPaths(container, selectedItems, actionType) {
     _updateGenerateState(selectedItems);
 }
 
-function _buildNodeMap(container, treeData) {
+function _buildNodeMap(container) {
     const map = new Map();
-    function walk(nodes) {
-        for (const node of nodes) {
-            const p = normPath(node.path);
-            const wrapper = container.querySelector(`[data-node-path="${CSS.escape(p)}"]`);
-            if (wrapper) map.set(p, wrapper);
-            if (node.children) walk(node.children);
-        }
+    for (const wrapper of container.querySelectorAll('.node-wrapper')) {
+        map.set(wrapper.dataset.nodePath, wrapper);
     }
-    walk(treeData);
     container._treeNodeMap = map;
 }
 

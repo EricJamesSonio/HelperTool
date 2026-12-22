@@ -7,6 +7,7 @@ import * as ideHistory from './history.js';
 import { DEFAULT_PREFERENCES } from '../defaultPreferences.js';
 import * as welcomeBot from './welcomeBot.js';
 import { syncTreeFromDisk } from '../app_manager/repoManager.js';
+import { showTree } from '../app_manager/viewManager.js';
 
 
 
@@ -239,8 +240,15 @@ async function setActive(on) {
     document.body.classList.remove('ide-mode');
     undockTerminal();
     if (mods) mods.search.close(true);
-    if (state.cachedTree) displayTree(false);
-    syncTreeFromDisk().catch(() => {});
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        if (my !== seq) return;
+        if (state.cachedTree) showTree();
+        setTimeout(() => {
+          if (my === seq) syncTreeFromDisk().catch(() => {});
+        }, 600);
+      }, 0);
+    });
   }
 }
 

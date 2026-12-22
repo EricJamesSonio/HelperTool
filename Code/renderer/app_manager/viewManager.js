@@ -192,12 +192,17 @@ function _showRootFolderDropdown(event, rootPath, rootName) {
   });
 }
 
+let _treeStale = true;
+let _renderedTree = null;
+let _renderedMode = null;
 export function displayTree(resetScroll = true) {
     if (document.body.classList.contains('ide-mode')) {
+        _treeStale = true;
         document.dispatchEvent(new CustomEvent('ide:tree-changed'));
         return;
     }
     if (!state.cachedTree) {
+        _treeStale = true;
         treeContainer.textContent = 'No data available';
         return;
     }
@@ -215,12 +220,23 @@ export function displayTree(resetScroll = true) {
         onMoveRequest,
         onAddFile
     );
+    _treeStale = false;
+    _renderedTree = state.cachedTree;
+    _renderedMode = state.viewMode;
     if (resetScroll) {
         treeContainer.scrollTo(0, 0);
     } else {
         treeContainer.scrollTop = scrollPos;
     }
 }
+export function showTree() {
+    const upToDate = !_treeStale
+        && _renderedTree === state.cachedTree
+        && _renderedMode === state.viewMode
+        && treeContainer.childElementCount > 0;
+    if (!upToDate) displayTree(false);
+}
+
 
 export async function refreshTree() {
     if (!state.selectedRepoPath) return;
