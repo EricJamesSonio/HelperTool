@@ -1,8 +1,8 @@
 // file: docignore.js
 const fs = require('fs');
 const path = require('path');
-const micromatch = require('micromatch');
 const { app, dialog, shell } = require('electron');
+const { createIgnoreMatcher } = require('./ignoreMatcher');
 
 const globalIgnorePath = path.join(app.getPath('userData'), 'global-docignore.json');
 
@@ -15,12 +15,12 @@ const compiledMatchersCache = new Map();
 const _CACHE_MAX = 20;
 
 function _lruSet(cache, key, value) {
-  if (cache.has(key)) cache.delete(key);
-  cache.set(key, value);
-  if (cache.size > _CACHE_MAX) {
-    const first = cache.keys().next().value;
-    cache.delete(first);
-  }
+    if (cache.has(key)) cache.delete(key);
+    cache.set(key, value);
+    if (cache.size > _CACHE_MAX) {
+        const first = cache.keys().next().value;
+        cache.delete(first);
+    }
 }
 
 function loadGlobalIgnoreRules(force) {
@@ -75,9 +75,8 @@ async function getIgnoreRules(repoPath) {
     const combinedRules = [...loadGlobalIgnoreRules(), ...repoRules];
     _lruSet(repoRulesCache, repoPath, combinedRules);
 
-    // Precompile matchers for this repo
-    const matchers = combinedRules.map(pattern => micromatch.matcher(pattern, { dot: true }));
-    _lruSet(compiledMatchersCache, repoPath, matchers);
+    // Precompile the matcher for this repo
+    _lruSet(compiledMatchersCache, repoPath, createIgnoreMatcher(combinedRules));
 
     return combinedRules;
 }
@@ -88,13 +87,12 @@ async function getIgnoreRules(repoPath) {
 function isIgnored(fullPath, repoPath) {
     if (!repoPath) return false;
 
-    let relPath = path.relative(repoPath, fullPath).replace(/\\/g, '/');
+    const relPath = path.relative(repoPath, fullPath).replace(/\\/g, '/');
     if (relPath.startsWith('..')) return false;
 
-    const matchers = compiledMatchersCache.get(repoPath) || [];
-    return matchers.some(fn => fn(relPath));
+    const matcher = compiledMatchersCache.get(repoPath);
+    return matcher ? matcher(relPath) : false;
 }
-
 
 function clearCache(repoPath) {
     cachedGlobalRules = null;

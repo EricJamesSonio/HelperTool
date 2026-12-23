@@ -1,15 +1,13 @@
 const path = require('path');
 const fs = require('fs');
-const micromatch = require('micromatch');
+const { createIgnoreMatcher } = require('../../utils/ignoreMatcher');
 
 module.exports = async function folderTreeTask({ repoPath, ignoreRules }) {
-  const matchers = (ignoreRules || []).map(p =>
-    micromatch.matcher(p, { dot: true })
-  );
+  const matches = createIgnoreMatcher(ignoreRules);
 
   function isIgnored(fullPath) {
     const rel = path.relative(repoPath, fullPath).replace(/\\/g, '/');
-    return matchers.some(m => m(rel));
+    return matches(rel);
   }
 
   function walk(dir, depth) {

@@ -1,6 +1,6 @@
 const path = require('path');
 const fs = require('fs');
-const micromatch = require('micromatch');
+const { createIgnoreMatcher } = require('../../utils/ignoreMatcher');
 
 const SUPPORTED_EXTS = new Set([
   '.js','.jsx','.mjs','.cjs','.ts','.tsx','.py','.html','.htm','.css','.scss','.less'
@@ -12,9 +12,7 @@ const DEFAULT_IGNORE = [
 ];
 
 module.exports = async function walkDirTask({ repoPath, ignoreRules }) {
-  const matchers = [...DEFAULT_IGNORE, ...(ignoreRules || [])].map(p =>
-    micromatch.matcher(p, { dot: true })
-  );
+  const isIgnored = createIgnoreMatcher([...DEFAULT_IGNORE, ...(ignoreRules || [])]);
   const files = [];
 
   function walk(dir) {
@@ -24,7 +22,7 @@ module.exports = async function walkDirTask({ repoPath, ignoreRules }) {
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
       const rel = path.relative(repoPath, full).replace(/\\/g, '/');
-      if (matchers.some(m => m(rel))) continue;
+      if (isIgnored(rel)) continue;
       if (entry.isDirectory()) { walk(full); }
       else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
