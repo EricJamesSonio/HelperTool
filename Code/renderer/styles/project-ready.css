@@ -1,0 +1,26 @@
+#ideReadyBtn { position: relative; color: #8a8f98; }
+#ideReadyBtn.pr-busy { color: #e6a23c; }
+#ideReadyBtn.pr-green { color: #3fb950; }
+#ideReadyBtn.pr-loading svg { visibility: hidden; }
+#ideReadyBtn.pr-loading::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -11px 0 0 -11px;
+  border: 2px solid rgba(230, 162, 60, 0.25);
+  border-top-color: #e6a23c;
+  border-radius: 50%;
+  animation: pr-spin 0.8s linear infinite;
+}
+@keyframes pr-spin { to { transform: rotate(360deg); } }
+.pr-list { display: flex; flex-direction: column; gap: 6px; min-width: 420px; }
+.pr-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
+.pr-row i { font-style: normal; color: #3fb950; }
+.pr-row em { font-style: normal; opacity: 0.8; }
+.pr-row.ready em { color: #3fb950; }
+.pr-row small { grid-column: 2 / -1; color: #f85149; }
+.pr-log { max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+.pr-log:empty { display: none; }

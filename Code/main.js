@@ -789,3 +789,10 @@ app.whenReady().then(() => {
     console.error('[IPC] Failed to register passive mode:', e);
   }
 });
+app.whenReady().then(() => {
+  try {
+    require('./ipc/projectReady_ipc.js').register({ app });
+  } catch (e) {
+    console.error('[IPC] Failed to register projectReady_ipc:', e);
+  }
+});

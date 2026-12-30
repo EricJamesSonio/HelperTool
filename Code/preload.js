@@ -1112,3 +1112,12 @@ contextBridge.exposeInMainWorld('automationPassiveAPI', {
   primer: (repoPath) => ipcRenderer.invoke('automationPassive:primer', { repoPath }),
   clearBindings: () => ipcRenderer.invoke('automationPassive:clearBindings'),
 });
+contextBridge.exposeInMainWorld('projectReadyAPI', {
+  scan: (repoPath) => ipcRenderer.invoke('projectReady:scan', repoPath),
+  run: (repoPath, rels) => ipcRenderer.invoke('projectReady:run', repoPath, rels),
+  cancel: (repoPath) => ipcRenderer.invoke('projectReady:cancel', repoPath),
+  onEvent: (callback) => {
+    ipcRenderer.removeAllListeners('projectReady:event');
+    ipcRenderer.on('projectReady:event', (_event, payload) => callback(payload));
+  },
+});

@@ -483,3 +483,6 @@ import('./theme.js')
 import('./activityBar.js')
   .then((m) => m.init())
   .catch((err) => console.error('[IDE] activity bar failed to load:', err));
+import('../projectReady/index.js')
+  .then((m) => m.init())
+  .catch((err) => console.error('[IDE] project readiness failed to load:', err));
