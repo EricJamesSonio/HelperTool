@@ -16,14 +16,30 @@
   animation: pr-spin 0.8s linear infinite;
 }
 @keyframes pr-spin { to { transform: rotate(360deg); } }
-.pr-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pr-spin {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: pr-spin 0.8s linear infinite;
+}
+.pr-overlay .ui-modal { display: flex; flex-direction: column; width: min(1100px, 94vw); max-width: 94vw; height: min(660px, 86vh); }
+.pr-overlay .ui-modal-body { flex: 1; min-height: 0; max-height: none; overflow: hidden; }
+.pr-split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: minmax(0, 1fr); gap: 14px; height: 100%; }
+.pr-left { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.pr-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.pr-tabs:empty { display: none; }
 .pr-tab { padding: 4px 10px; border: 1px solid #33353b; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .pr-tab.active { border-color: #e6a23c; color: #e6a23c; }
-.pr-list { display: flex; flex-direction: column; gap: 6px; min-width: 460px; }
-.pr-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
+.pr-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.pr-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; padding: 10px; border: 1px solid #26282e; border-radius: 8px; }
 .pr-row em { font-style: normal; opacity: 0.8; }
 .pr-row.ready em { color: #3fb950; }
 .pr-row small { grid-column: 2 / -1; color: #3fb950; }
 .pr-row small.bad { color: #f85149; }
-.pr-log { height: 220px; overflow: auto; margin: 12px 0; padding: 8px; border: 1px solid #26282e; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
-.pr-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.pr-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.pr-log { min-height: 0; overflow: auto; margin: 0; padding: 10px; border: 1px solid #26282e; border-radius: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
