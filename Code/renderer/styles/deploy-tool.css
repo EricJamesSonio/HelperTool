@@ -510,3 +510,16 @@
   .dp-mbody { grid-template-columns: 1fr; overflow-y: auto; }
   .dp-gridwrap { max-height: 480px; }
 }
+.dp-cat-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+div.dp-cat { cursor: default; }
+.dp-btn.dp-saved,
+.dp-btn.dp-saved:hover:not(:disabled) {
+  border-color: var(--green);
+  color: var(--green);
+  background: transparent;
+}
+.dp-btn.dp-saved:hover:not(:disabled) { background: var(--bg-hover); }

@@ -39,10 +39,11 @@ async function connectPostgres(conn) {
   const client = new Client({
     host: conn.host || 'localhost',
     port: conn.port || 5432,
-    database: conn.database,
+    database: conn.database || undefined,
     user: conn.username,
     password: conn.password,
-    connectionTimeoutMillis: 5000,
+    ssl: conn.ssl || false,
+    connectionTimeoutMillis: conn.timeoutMs || 5000,
   });
   await client.connect();
   return client;
@@ -53,10 +54,11 @@ async function connectMysql(conn) {
   const connection = await mysql.createConnection({
     host: conn.host || 'localhost',
     port: conn.port || 3306,
-    database: conn.database,
+    database: conn.database || undefined,
     user: conn.username,
     password: conn.password,
-    connectTimeout: 5000,
+    ssl: conn.ssl || undefined,
+    connectTimeout: conn.timeoutMs || 5000,
   });
   return connection;
 }
@@ -443,7 +445,7 @@ async function runQuery(client, type, query) {
 
 async function testConnection(conn) {
   const client = await connect(conn);
-  await client.end();
+  await closeClient(client, conn.type);
   return { success: true };
 }
 

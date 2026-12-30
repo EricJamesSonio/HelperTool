@@ -2,30 +2,45 @@ const CSS_ID = 'gitDeployLiveSheet';
 const STORE_KEY = 'helpertool-deploy-live';
 const PARTITION = 'deploy-live';
 const SLOW_MS = 8000;
-const BLANK_CHECK_MS = 2500;
-const ROLES = { frontend: 'Frontend', backend: 'Backend' };
-const HAS_CONTENT = "(() => { const b = document.body; return !!b && (b.innerText.trim().length > 0 || !!b.querySelector('img,svg,canvas,video,iframe,input,button')); })()";
+const MAX_LOGS = 300;
+const HINTS = {
+  database: 'postgres://, mysql://, mongodb://, redis:// or https:// link',
+  frontend: 'Frontend URL (Vercel, Netlify, ...)',
+  backend: 'Backend URL (Render, Railway, ...)',
+};
 
 const TEMPLATE =
   '<div class="dp-live-head">' +
     '<button type="button" class="dp-btn" data-live="back">Categories</button>' +
-    '<button type="button" class="dp-btn" data-live="role" data-role="frontend">Frontend</button>' +
-    '<button type="button" class="dp-btn" data-live="role" data-role="backend">Backend</button>' +
+    '<span class="dp-live-roles"></span>' +
     '<span class="dp-live-gap"></span>' +
-    '<button type="button" class="dp-btn" data-live="dashboards">Dashboards</button>' +
+    '<button type="button" class="dp-btn" data-live="provider">Provider</button>' +
   '</div>' +
   '<div class="dp-live-bar">' +
     '<input class="dp-input dp-live-url" type="text" spellcheck="false" autocomplete="off">' +
     '<button type="button" class="dp-btn dp-primary" data-live="check">Check</button>' +
     '<button type="button" class="dp-btn" data-live="external">Open in browser</button>' +
   '</div>' +
-  '<div class="dp-live-status">' +
-    '<span class="dp-live-pill"></span>' +
-    '<span class="dp-live-detail"></span>' +
-    '<span class="dp-live-note"></span>' +
-  '</div>' +
-  '<div class="dp-live-screen">' +
-    '<div class="dp-live-cover"></div>' +
+  '<div class="dp-live-body">' +
+    '<div class="dp-live-screen"><div class="dp-live-cover"></div></div>' +
+    '<aside class="dp-live-side">' +
+      '<section class="dp-live-card dp-live-summary">' +
+        '<div class="dp-live-provider"></div>' +
+        '<span class="dp-live-pill"></span>' +
+      '</section>' +
+      '<section class="dp-live-card">' +
+        '<div class="dp-live-title">Details</div>' +
+        '<dl class="dp-live-details"></dl>' +
+      '</section>' +
+      '<section class="dp-live-card dp-live-logbox">' +
+        '<div class="dp-live-title">Logs</div>' +
+        '<div class="dp-live-logs"></div>' +
+      '</section>' +
+      '<div class="dp-live-foot">' +
+        '<button type="button" class="dp-btn dp-primary" data-live="copy">Copy logs</button>' +
+        '<button type="button" class="dp-btn" data-live="clear">Clear</button>' +
+      '</div>' +
+    '</aside>' +
   '</div>';
 
 function ensureCss() {
@@ -49,39 +64,22 @@ function readStore() {
   }
 }
 
-function savedUrl(repoPath, role) {
+function readSaved(repoPath, role) {
   const entry = readStore()[repoKey(repoPath)];
   return entry && entry[role] ? entry[role] : '';
 }
 
-function saveUrl(repoPath, role, url) {
+function writeSaved(repoPath, role, value) {
   const all = readStore();
   const key = repoKey(repoPath);
-  all[key] = Object.assign({}, all[key], { [role]: url });
+  all[key] = Object.assign({}, all[key], { [role]: value });
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(all));
   } catch (_) {}
 }
 
-function normalize(raw) {
-  const value = String(raw || '').trim();
-  if (!value || /\s/.test(value)) return '';
-  const local = /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(value);
-  const full = /^https?:\/\//i.test(value) ? value : (local ? 'http://' : 'https://') + value;
-  try {
-    return new URL(full).toString();
-  } catch (_) {
-    return '';
-  }
-}
-
-function describe(result) {
-  if (!result.reached) return { tone: 'down', label: 'Down', detail: result.error };
-  const detail = result.status + ' ' + result.statusText + ' - ' + result.ms + ' ms' + (result.type ? ' - ' + result.type : '');
-  if (result.status >= 500) return { tone: 'down', label: 'Down (server error)', detail };
-  if (result.status === 401 || result.status === 403) return { tone: 'warn', label: 'Responding (protected)', detail };
-  if (result.status >= 400) return { tone: 'warn', label: 'Responding', detail };
-  return { tone: 'ok', label: 'Up', detail };
+export function hasSaved(repoPath, role) {
+  return !!readSaved(repoPath, role);
 }
 
 export function mountLive(container, options) {
@@ -91,21 +89,68 @@ export function mountLive(container, options) {
   el.innerHTML = TEMPLATE;
   container.replaceChildren(el);
 
-  const input = el.querySelector('.dp-live-url');
-  const pill = el.querySelector('.dp-live-pill');
-  const detail = el.querySelector('.dp-live-detail');
-  const note = el.querySelector('.dp-live-note');
-  const screen = el.querySelector('.dp-live-screen');
-  const cover = el.querySelector('.dp-live-cover');
+  const q = (selector) => el.querySelector(selector);
+  const input = q('.dp-live-url');
+  const pill = q('.dp-live-pill');
+  const providerEl = q('.dp-live-provider');
+  const detailsEl = q('.dp-live-details');
+  const logsEl = q('.dp-live-logs');
+  const screen = q('.dp-live-screen');
+  const cover = q('.dp-live-cover');
+  const rolesEl = q('.dp-live-roles');
   let role = options.role;
+  let secret = null;
   let view = null;
+  let logs = [];
+  let facts = [];
+  let shownTarget = '';
   let run = 0;
   let slowTimer = 0;
 
-  const setStatus = (tone, label, text) => {
+  const roleLabel = () => {
+    const item = options.roles.find((r) => r.key === role);
+    return item ? item.label : role;
+  };
+
+  const addLog = (level, text) => {
+    const time = new Date().toLocaleTimeString();
+    logs.push('[' + time + '] ' + level.toUpperCase() + ' ' + text);
+    const line = document.createElement('div');
+    line.className = 'dp-live-line ' + level;
+    const stamp = document.createElement('span');
+    stamp.className = 'dp-live-time';
+    stamp.textContent = time;
+    const message = document.createElement('span');
+    message.textContent = text;
+    line.append(stamp, message);
+    logsEl.append(line);
+    if (logs.length > MAX_LOGS) {
+      logs.shift();
+      logsEl.firstElementChild.remove();
+    }
+    logsEl.scrollTop = logsEl.scrollHeight;
+  };
+
+  const clearLogs = () => {
+    logs = [];
+    logsEl.replaceChildren();
+  };
+
+  const setStatus = (tone, label) => {
     pill.className = 'dp-live-pill ' + tone;
     pill.textContent = label;
-    detail.textContent = text || '';
+  };
+
+  const setDetails = (rows) => {
+    facts = rows;
+    detailsEl.replaceChildren();
+    for (const [label, value] of rows) {
+      const term = document.createElement('dt');
+      term.textContent = label;
+      const desc = document.createElement('dd');
+      desc.textContent = value;
+      detailsEl.append(term, desc);
+    }
   };
 
   const setCover = (message) => {
@@ -116,7 +161,6 @@ export function mountLive(container, options) {
   const dropView = () => {
     if (view) view.remove();
     view = null;
-    note.textContent = '';
   };
 
   const showPage = (url, id) => {
@@ -124,81 +168,137 @@ export function mountLive(container, options) {
     const wv = document.createElement('webview');
     wv.setAttribute('partition', PARTITION);
     wv.setAttribute('src', url);
-    wv.addEventListener('did-stop-loading', () => {
-      setTimeout(() => {
-        if (id !== run || !wv.isConnected) return;
-        wv.executeJavaScript(HAS_CONTENT).then((hasContent) => {
-          if (id !== run) return;
-          note.textContent = hasContent ? '' : (role === 'backend' ? 'Empty response body' : 'The page shows nothing visible');
-        }).catch(() => {});
-      }, BLANK_CHECK_MS);
+    wv.addEventListener('console-message', (e) => {
+      if (id !== run) return;
+      const names = ['info', 'info', 'warn', 'error'];
+      const raw = typeof e.level === 'number' ? names[e.level] : e.level;
+      const level = raw === 'warning' ? 'warn' : raw || 'info';
+      addLog(level, 'console: ' + e.message);
+    });
+    wv.addEventListener('did-fail-load', (e) => {
+      if (id !== run || e.errorCode === -3) return;
+      addLog('error', 'Load failed: ' + e.errorDescription + ' ' + e.validatedURL);
     });
     screen.append(wv);
     view = wv;
   };
 
   const check = async () => {
-    const url = normalize(input.value);
-    if (!url) {
-      setStatus('warn', 'Invalid URL', 'Paste the root link, for example https://my-app.vercel.app');
-      return;
-    }
+    const typed = input.value.trim();
+    if (!typed) return;
+    const useSealed = !!secret && typed === secret.masked;
     const id = ++run;
-    input.value = url;
-    saveUrl(options.repoPath, role, url);
+    shownTarget = '';
     dropView();
     setCover('Checking...');
-    setStatus('', 'Checking', url);
+    setStatus('', 'Checking');
+    providerEl.textContent = 'Detecting provider...';
+    setDetails([['Category', roleLabel()]]);
     clearTimeout(slowTimer);
     slowTimer = setTimeout(() => {
-      if (id === run) setCover('Still waiting. A sleeping free instance can take about a minute to wake up.');
+      if (id === run) addLog('warn', 'Still waiting. A sleeping free instance can take about a minute.');
     }, SLOW_MS);
 
     let result;
     try {
-      if (!window.deployProbeAPI) throw new Error('Restart the app once to enable the live check');
-      result = await window.deployProbeAPI.probe(url);
+      if (!window.deployLiveAPI) throw new Error('Restart the app once to enable the live check');
+      result = await window.deployLiveAPI.check({ target: useSealed ? '' : typed, sealed: useSealed ? secret.sealed : '' });
     } catch (err) {
-      result = { reached: false, error: err.message };
+      result = { reached: false, tone: 'down', label: 'Failed', detail: err.message, logs: [{ level: 'error', text: err.message }] };
     }
     if (id !== run || !el.isConnected) return;
     clearTimeout(slowTimer);
 
-    const info = describe(result);
-    setStatus(info.tone, info.label, info.detail + ' - checked ' + new Date().toLocaleTimeString());
+    if (result.invalid) {
+      setStatus('warn', 'Invalid link');
+      providerEl.textContent = 'Unknown provider';
+      setCover('That is not a valid link. Paste a full URL or connection string.');
+      return;
+    }
+    const provider = result.provider;
+    setStatus(result.tone, result.label);
+    providerEl.textContent = provider ? provider.name : 'Unknown provider';
+    setDetails([
+      ['Category', roleLabel()],
+      ['Detected by', provider ? provider.how : 'not detected'],
+    ].concat(result.facts || [], [['Checked at', new Date().toLocaleTimeString()]]));
+    for (const entry of result.logs) addLog(entry.level, entry.text);
+
+    if (result.kind === 'db') {
+      shownTarget = result.masked;
+      if (result.sealed) {
+        secret = { sealed: result.sealed, masked: result.masked };
+        input.value = result.masked;
+        writeSaved(options.repoPath, role, secret);
+      }
+      setCover(result.label + '\n' + result.detail);
+      return;
+    }
+    if (result.url) {
+      shownTarget = result.url;
+      secret = null;
+      input.value = result.url;
+      writeSaved(options.repoPath, role, result.url);
+    }
     if (!result.reached) {
-      setCover('Cannot reach ' + url + '\n' + result.error);
+      setCover('Cannot reach the page\n' + result.detail);
       return;
     }
     setCover('');
-    showPage(url, id);
+    showPage(result.url, id);
   };
 
   const selectRole = (next) => {
     role = next;
     run += 1;
+    shownTarget = '';
     clearTimeout(slowTimer);
     dropView();
-    el.querySelectorAll('[data-live="role"]').forEach((b) => b.classList.toggle('dp-primary', b.dataset.role === role));
-    input.placeholder = 'Paste the ' + ROLES[role].toLowerCase() + ' URL (Vercel, Render, ...)';
-    input.value = savedUrl(options.repoPath, role);
-    setStatus('', 'Not checked', '');
-    setCover('Paste a URL and press Check to see what it returns.');
+    clearLogs();
+    rolesEl.querySelectorAll('button').forEach((b) => b.classList.toggle('dp-primary', b.dataset.role === role));
+    const saved = readSaved(options.repoPath, role);
+    secret = saved && typeof saved === 'object' ? saved : null;
+    input.value = secret ? secret.masked : saved;
+    input.placeholder = 'Paste the ' + (HINTS[role] || 'URL');
+    setStatus('', 'Not checked');
+    providerEl.textContent = 'No provider yet';
+    setDetails([['Category', roleLabel()]]);
+    setCover('Paste a link and press Check.');
     if (input.value) check();
     else input.focus();
   };
 
+  for (const item of options.roles) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'dp-btn';
+    button.dataset.live = 'role';
+    button.dataset.role = item.key;
+    button.textContent = item.label;
+    rolesEl.append(button);
+  }
+
   el.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-live]');
-    if (!btn) return;
-    const act = btn.dataset.live;
+    const button = e.target.closest('[data-live]');
+    if (!button) return;
+    const act = button.dataset.live;
     if (act === 'check') check();
-    else if (act === 'role') selectRole(btn.dataset.role);
+    else if (act === 'role') selectRole(button.dataset.role);
     else if (act === 'back') options.onBack();
-    else if (act === 'dashboards') options.onDashboards(role);
-    else if (act === 'external') {
-      const url = normalize(input.value);
-      if (url) window.electronAPI.openExternal(url);
+    else if (act === 'provider') options.onProvider(role);
+    else if (act === 'clear') clearLogs();
+    else if (act === 'copy') {
+      const header = [shownTarget, providerEl.textContent + ' - ' + pill.textContent]
+        .concat(facts.map(([label, value]) => label + ': ' + value), ['']);
+      navigator.clipboard.writeText(header.concat(logs).join('\n')).then(() => {
+        button.textContent = 'Copied';
+        setTimeout(() => {
+          button.textContent = 'Copy logs';
+        }, 1500);
+      }).catch((err) => addLog('error', 'Copy failed: ' + err.message));
+    } else if (act === 'external') {
+      const value = input.value.trim();
+      if (/^https?:\/\//i.test(value)) window.electronAPI.openExternal(value);
     }
   });
   input.addEventListener('keydown', (e) => {

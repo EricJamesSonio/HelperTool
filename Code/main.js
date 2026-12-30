@@ -796,3 +796,10 @@ app.whenReady().then(() => {
     console.error('[IPC] Failed to register projectReady_ipc:', e);
   }
 });
+app.whenReady().then(() => {
+  try {
+    require('./ipc/deployLive_ipc.js').register();
+  } catch (e) {
+    console.error('[IPC] Failed to register deployLive_ipc:', e);
+  }
+});

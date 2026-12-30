@@ -1124,3 +1124,6 @@ contextBridge.exposeInMainWorld('projectReadyAPI', {
 contextBridge.exposeInMainWorld('deployProbeAPI', {
   probe: (url) => ipcRenderer.invoke('deploy:probe', { url }),
 });
+contextBridge.exposeInMainWorld('deployLiveAPI', {
+  check: (payload) => ipcRenderer.invoke('deploy:check', payload),
+});

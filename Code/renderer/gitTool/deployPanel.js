@@ -1,4 +1,6 @@
 import { confirmDialog } from '../utils/confirmDialog.js';
+import { hasSaved } from './deployLive.js';
+
 
 const STYLE_ID = 'gitDeploySheet';
 const MAX_TABS = 4;
@@ -892,23 +894,28 @@ function catCardHtml(key, label) {
   }
   let state = '<span class="dp-pc-state">None yet</span>';
   let line = '';
-  let tip = 'Pick a provider for ' + label;
   if (items.length) {
     state = '<span class="dp-pc-state ok">' + ICONS.check + ' ' + items.length + ' configured</span>';
     line = provs.slice(0, 3).map((p) => esc(p.name)).join(', ');
-    tip = 'Open ' + items[0].name + ' (use Providers in the browser to switch)';
   } else {
     const reuse = othersProviders(key);
     const sug = suggestedProviderFor(key);
     if (reuse.length) line = 'Used in other repos: ' + reuse.slice(0, 2).map((p) => esc(p.name)).join(', ');
     else line = sug ? 'Suggested: ' + esc(sug.name) : 'Pick a provider to set up';
   }
-  return '<button type="button" class="dp-cat' + (items.length ? ' done' : '') + '" data-act="home-cat" data-role="' + esc(key) + '" title="' + esc(tip) + '">' +
+  const saved = hasSaved(S.repoPath, key);
+  const browseClass = saved ? 'dp-saved' : 'dp-primary';
+  const browseTitle = saved ? 'Open the saved link and check it' : 'Paste a link and check it';
+  return '<div class="dp-cat' + (items.length ? ' done' : '') + '">' +
     visual +
     '<span class="dp-cat-title">' + esc(label) + '</span>' +
     state +
     '<span class="dp-cat-line">' + line + '</span>' +
-  '</button>';
+    '<span class="dp-cat-actions">' +
+      '<button type="button" class="dp-btn ' + browseClass + '" data-act="browse-cat" data-role="' + esc(key) + '" title="' + browseTitle + '">Browse</button>' +
+      '<button type="button" class="dp-btn" data-act="home-cat" data-role="' + esc(key) + '" title="Pick a provider and log in">Provider</button>' +
+    '</span>' +
+  '</div>';
 }
 function chooserHtml() {
   const key = S.hub.choose;
@@ -1351,27 +1358,27 @@ function enterCatalog(roleKey, fresh) {
 }
 function openCategory(roleKey) {
   const key = roleKey || 'all';
-  const openDashboards = (role) => {
-    const items = role === 'all' ? [] : S.targets.filter((t) => roleKeyOfTarget(t) === role);
+  if (key !== 'all') {
+    const items = S.targets.filter((t) => roleKeyOfTarget(t) === key);
     if (items.length) {
       hintForTarget(items[0].id);
       openTarget(items[0].id);
       return;
     }
-    enterCatalog(role);
-  };
-  if (key !== 'frontend' && key !== 'backend') {
-    openDashboards(key);
-    return;
   }
+  enterCatalog(key);
+}
+function openLive(roleKey) {
   const gen = S.gen;
   import('./deployLive.js').then((live) => {
     if (!S.open || gen !== S.gen || !root) return;
     S.page = 'live';
+    S.form = null;
     scheduleLayout(false);
-    live.mountLive(root, { repoPath: S.repoPath, role: key, onBack: goCategories, onDashboards: openDashboards });
+    live.mountLive(root, { repoPath: S.repoPath, role: roleKey, roles: roleButtons(), onBack: goCategories, onProvider: openCategory });
   }).catch((err) => toast(err.message, 'error'));
 }
+
 
 function saveCustomRole() {
   if (!root) return;
@@ -1775,6 +1782,10 @@ function onClick(e) {
   if (btn) {
     if (btn.disabled) return;
     if (btn.dataset.act === 'gh-link') return;
+    if (btn.dataset.act === 'browse-cat') {
+      openLive(btn.dataset.role);
+      return;
+    }
     handleAct(btn.dataset.act, btn);
     return;
   }
