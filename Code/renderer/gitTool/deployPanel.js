@@ -1351,15 +1351,26 @@ function enterCatalog(roleKey, fresh) {
 }
 function openCategory(roleKey) {
   const key = roleKey || 'all';
-  if (key !== 'all') {
-    const items = S.targets.filter((t) => roleKeyOfTarget(t) === key);
+  const openDashboards = (role) => {
+    const items = role === 'all' ? [] : S.targets.filter((t) => roleKeyOfTarget(t) === role);
     if (items.length) {
       hintForTarget(items[0].id);
       openTarget(items[0].id);
       return;
     }
+    enterCatalog(role);
+  };
+  if (key !== 'frontend' && key !== 'backend') {
+    openDashboards(key);
+    return;
   }
-  enterCatalog(key);
+  const gen = S.gen;
+  import('./deployLive.js').then((live) => {
+    if (!S.open || gen !== S.gen || !root) return;
+    S.page = 'live';
+    scheduleLayout(false);
+    live.mountLive(root, { repoPath: S.repoPath, role: key, onBack: goCategories, onDashboards: openDashboards });
+  }).catch((err) => toast(err.message, 'error'));
 }
 
 function saveCustomRole() {

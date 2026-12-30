@@ -1121,3 +1121,6 @@ contextBridge.exposeInMainWorld('projectReadyAPI', {
     ipcRenderer.on('projectReady:event', (_event, payload) => callback(payload));
   },
 });
+contextBridge.exposeInMainWorld('deployProbeAPI', {
+  probe: (url) => ipcRenderer.invoke('deploy:probe', { url }),
+});

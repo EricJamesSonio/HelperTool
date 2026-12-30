@@ -425,3 +425,26 @@ function cleanup() {
 }
 
 module.exports = { register, cleanup, sleepAll, getPids };
+const PROBE_TIMEOUT_MS = 90000;
+
+ipcMain.handle('deploy:probe', async (_event, payload) => {
+  const url = normalizeUrl(payload && payload.url);
+  if (!url) return { reached: false, error: 'That link is not a valid web address' };
+  const started = Date.now();
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const ms = Date.now() - started;
+    if (res.body) res.body.cancel().catch(() => {});
+    return {
+      reached: true,
+      status: res.status,
+      statusText: res.statusText || '',
+      type: String(res.headers.get('content-type') || '').split(';')[0],
+      ms,
+    };
+  } catch (err) {
+    if (err.name === 'TimeoutError') return { reached: false, error: 'No answer within ' + PROBE_TIMEOUT_MS / 1000 + ' s' };
+    const cause = err.cause || {};
+    return { reached: false, error: cause.code || cause.message || err.message };
+  }
+});
