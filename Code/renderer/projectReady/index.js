@@ -6,84 +6,139 @@ const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 
 let button = null;
 let modal = null;
-let data = null;
+let viewRepo = '';
+let jobList = [];
 let pending = 0;
+const scans = new Map();
+const latest = new Map();
 const unchecked = new Set();
 
 function esc(value) {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 }
 
+function repoName(repo) {
+  return String(repo).split(/[\\/]/).filter(Boolean).pop() || repo;
+}
+
 function paintButton() {
+  const data = scans.get(state.selectedRepoPath);
   const apps = data ? data.apps : [];
-  const loading = pending > 0 || !!(data && data.running);
+  const running = jobList.some((j) => j.running);
+  const loading = pending > 0 || running;
   const green = !loading && apps.length > 0 && apps.every((a) => a.ready);
   const partial = !loading && !green && apps.some((a) => a.ready);
   button.classList.toggle('pr-loading', loading);
   button.classList.toggle('pr-green', green);
   button.classList.toggle('pr-busy', partial);
-  if (loading) button.title = data && data.running ? 'Making the project ready...' : 'Checking the project...';
+  if (running) button.title = 'A readiness job is running...';
+  else if (loading) button.title = 'Checking the project...';
   else button.title = green ? 'Project is ready to run' : 'Project is not ready yet';
 }
 
-function row(app) {
+function tabsHtml() {
+  const repos = new Set([state.selectedRepoPath, ...jobList.map((j) => j.repo)].filter(Boolean));
+  if (repos.size < 2) return '';
+  return '<div class="pr-tabs">' + Array.from(repos, (repo) => {
+    const busy = jobList.some((j) => j.repo === repo && j.running);
+    return '<button type="button" class="pr-tab' + (repo === viewRepo ? ' active' : '') + '" data-repo="' + esc(repo) + '" title="' + esc(repo) + '">' +
+      esc(repoName(repo)) + (busy ? ' (running)' : '') + '</button>';
+  }).join('') + '</div>';
+}
+
+function row(data, app) {
   let status = app.ready ? 'ready' : 'not ready';
   if (app.missing.length) status = 'missing: ' + app.missing.join(', ');
   if (app.blocked.length) status = 'install first: ' + app.blocked.join(', ');
   if (data.current === app.rel) status = 'working...';
   const checked = !app.blocked.length && !unchecked.has(app.rel);
-  const mark = app.ready
-    ? '<i>\u2713</i>'
-    : '<input type="checkbox" data-rel="' + esc(app.rel) + '"' + (checked ? ' checked' : '') + (data.running || app.blocked.length ? ' disabled' : '') + '>';
+  const failed = app.result && app.result.ok === false;
   return '<label class="pr-row' + (app.ready ? ' ready' : '') + '">' +
-    mark +
+    '<input type="checkbox" data-rel="' + esc(app.rel) + '" data-ready="' + (app.ready ? '1' : '0') + '"' + (checked ? ' checked' : '') + (data.running || app.blocked.length ? ' disabled' : '') + '>' +
     '<b>' + esc(app.rel) + '</b><span>' + esc(app.framework) + '</span><em>' + esc(status) + '</em>' +
-    (app.error ? '<small>' + esc(app.error) + '</small>' : '') +
+    (app.result ? '<small class="' + (failed ? 'bad' : '') + '">' + esc(app.result.text) + '</small>' : '') +
     '</label>';
 }
 
-function actionHtml() {
+function actionsHtml(data) {
   if (data.running) return '<button type="button" class="ui-btn ui-btn--ghost" data-pr="cancel">Cancel job</button>';
-  if (!data.apps.some((a) => !a.ready && !a.blocked.length)) return '';
-  return '<button type="button" class="ui-btn ui-btn--primary" data-pr="run">Make Ready</button>';
+  const usable = data.apps.filter((a) => !a.blocked.length);
+  let html = '<button type="button" class="ui-btn ui-btn--ghost" data-pr="check">Check Again</button>';
+  if (usable.some((a) => a.ready)) html += '<button type="button" class="ui-btn ui-btn--primary" data-pr="test">Test Run</button>';
+  if (usable.some((a) => !a.ready)) html += '<button type="button" class="ui-btn ui-btn--primary" data-pr="fix">Make Ready</button>';
+  return html;
+}
+
+function logText(data) {
+  return data.checks.concat(data.log.length ? [''].concat(data.log) : []).join('\n');
+}
+
+function paintLog(data) {
+  const log = modal.body.querySelector('.pr-log');
+  if (!log) return;
+  log.textContent = logText(data);
+  log.scrollTop = log.scrollHeight;
 }
 
 function paintModal() {
   if (!modal) return;
+  const data = scans.get(viewRepo);
   if (!data) {
-    modal.body.innerHTML = '<p>' + (pending > 0 ? 'Checking...' : 'Could not check the project.') + '</p>';
+    modal.body.innerHTML = tabsHtml() + '<p>' + (pending > 0 ? 'Checking...' : 'Could not check the project.') + '</p>';
     return;
   }
-  const rows = data.apps.length ? data.apps.map(row).join('') : '<p>No Node or PHP app found.</p>';
-  modal.body.innerHTML = '<div class="pr-list">' + rows + '</div>' +
-    '<pre class="pr-log">' + esc(data.log.join('\n')) + '</pre>' +
-    actionHtml();
-  const log = modal.body.querySelector('.pr-log');
-  log.scrollTop = log.scrollHeight;
+  const rows = data.apps.length ? data.apps.map((a) => row(data, a)).join('') : '<p>No Node or PHP app found.</p>';
+  modal.body.innerHTML = tabsHtml() +
+    '<div class="pr-list">' + rows + '</div>' +
+    '<pre class="pr-log"></pre>' +
+    '<div class="pr-actions">' + actionsHtml(data) + '</div>';
+  paintLog(data);
 }
 
-async function refresh() {
-  const repo = state.selectedRepoPath;
-  let next = null;
+async function refresh(repo) {
+  if (!repo) {
+    paintButton();
+    return;
+  }
+  const ticket = (latest.get(repo) || 0) + 1;
+  latest.set(repo, ticket);
   pending += 1;
   paintButton();
   try {
-    if (repo) next = await window.projectReadyAPI.scan(repo);
+    const next = await window.projectReadyAPI.scan(repo);
+    if (latest.get(repo) === ticket) {
+      scans.set(repo, next);
+      jobList = next.jobs;
+    }
   } catch (err) {
     console.error('[ProjectReady] scan failed:', err);
   }
   pending -= 1;
-  if (repo === state.selectedRepoPath) data = next;
   paintButton();
   paintModal();
 }
 
+function start(wantReady) {
+  const boxes = modal.body.querySelectorAll('input[data-ready="' + (wantReady ? '1' : '0') + '"]:checked');
+  const rels = Array.from(boxes, (i) => i.dataset.rel);
+  if (rels.length) window.projectReadyAPI.run(viewRepo, rels);
+}
+
 function onBodyClick(e) {
-  const action = e.target.dataset.pr;
-  if (action === 'cancel') window.projectReadyAPI.cancel(state.selectedRepoPath);
-  if (action !== 'run') return;
-  const rels = Array.from(modal.body.querySelectorAll('input:checked'), (i) => i.dataset.rel);
-  if (rels.length) window.projectReadyAPI.run(state.selectedRepoPath, rels);
+  const target = e.target.closest('button');
+  if (!target) return;
+  if (target.dataset.repo) {
+    viewRepo = target.dataset.repo;
+    unchecked.clear();
+    paintModal();
+    refresh(viewRepo);
+    return;
+  }
+  const action = target.dataset.pr;
+  if (action === 'cancel') window.projectReadyAPI.cancel(viewRepo);
+  if (action === 'check') refresh(viewRepo);
+  if (action === 'test') start(true);
+  if (action === 'fix') start(false);
 }
 
 function onBodyChange(e) {
@@ -100,6 +155,7 @@ function open() {
   }
   if (!state.selectedRepoPath) return;
   closeAllPanels();
+  viewRepo = state.selectedRepoPath;
   modal = openModal({
     title: 'Project Readiness',
     bodyHtml: '<p>Checking...</p>',
@@ -110,21 +166,19 @@ function open() {
   });
   modal.body.addEventListener('click', onBodyClick);
   modal.body.addEventListener('change', onBodyChange);
-  refresh();
+  paintModal();
+  refresh(viewRepo);
 }
 
 function onEvent(payload) {
-  if (payload.repo !== state.selectedRepoPath) return;
   if (payload.refresh) {
-    refresh();
+    refresh(payload.repo);
     return;
   }
+  const data = scans.get(payload.repo);
   if (!data) return;
-  data.log = data.log.concat(payload.line).slice(-200);
-  const log = modal && modal.body.querySelector('.pr-log');
-  if (!log) return;
-  log.textContent = data.log.join('\n');
-  log.scrollTop = log.scrollHeight;
+  data.log = data.log.concat(payload.line).slice(-500);
+  if (modal && payload.repo === viewRepo) paintLog(data);
 }
 
 function mount() {
@@ -134,7 +188,7 @@ function mount() {
     return;
   }
   group.appendChild(button);
-  refresh();
+  refresh(state.selectedRepoPath);
 }
 
 export function init() {
@@ -156,8 +210,7 @@ export function init() {
   document.addEventListener('repo:switched', () => {
     if (modal) modal.close();
     unchecked.clear();
-    data = null;
-    refresh();
+    refresh(state.selectedRepoPath);
   });
   mount();
 }

@@ -2,7 +2,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const { spawn, exec } = require('child_process');
 const stack = require('./security/detect/stackDetector');
 const { planLaunch, probe } = require('./security/appLauncher');
@@ -10,16 +9,18 @@ const { killTree } = require('./consoleRunner');
 const { childEnv } = require('./consoleEnv');
 
 const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'out', 'coverage']);
-const LOCKS = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'composer.lock'];
 const URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d{2,5}/i;
 const READY_RE = /ready in|compiled successfully|listening (?:on|at)|successfully started|server (?:is )?running/i;
+const ELECTRON_FAIL_RE = /Cannot find module|Uncaught Exception|A JavaScript error occurred|Electron failed to install/i;
 const ANSI_RE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 const START_TIMEOUT_MS = 90000;
+const ELECTRON_ALIVE_MS = 12000;
+const MAX_LOG = 500;
 const jobs = new Map();
-let storeFile = '';
 
 const has = (dir, name) => fs.existsSync(path.join(dir, name));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const relOf = (repo, dir) => path.relative(repo, dir).split(path.sep).join('/') || '.';
 
 function readJson(file) {
   try {
@@ -27,10 +28,6 @@ function readJson(file) {
   } catch (e) {
     return null;
   }
-}
-
-function init(app) {
-  storeFile = path.join(app.getPath('userData'), 'project-ready.json');
 }
 
 function subDirs(dir) {
@@ -84,17 +81,25 @@ function needsKey(dir) {
 }
 
 async function inspect(repo, dir, cache) {
-  const app = { dir, rel: path.relative(repo, dir).split(path.sep).join('/') || '.', missing: [], blocked: [], steps: [] };
   const info = stack.detect(dir);
+  const app = { dir, rel: relOf(repo, dir), run: 'npm', missing: [], blocked: [], steps: [], checks: [] };
+  app.electron = info.electron.present;
   app.framework = info.backend.framework !== 'unknown' ? info.backend.framework : info.frontend.framework;
+  if (app.electron) app.framework = 'electron';
+  const note = (text) => app.checks.push('[' + app.rel + '] ' + text);
   const tools = [];
-  if (has(dir, '.env.example') && !has(dir, '.env')) {
+  note('detected: ' + app.framework);
+  if (has(dir, '.env')) note('.env: found');
+  else if (has(dir, '.env.example')) {
+    note('.env: missing, will be copied from .env.example');
     app.missing.push('.env');
     app.steps.push({ copyEnv: true });
-  }
+  } else note('.env: not required (no .env.example)');
   if (has(dir, 'composer.json')) {
     tools.push('php', 'composer');
-    if (!has(dir, 'vendor/autoload.php')) {
+    const vendor = has(dir, 'vendor/autoload.php');
+    note('composer.json: found, vendor: ' + (vendor ? 'found' : 'missing'));
+    if (!vendor) {
       app.missing.push('vendor');
       app.steps.push({ command: 'composer install --no-interaction' });
     }
@@ -106,32 +111,29 @@ async function inspect(repo, dir, cache) {
   if (has(dir, 'package.json')) {
     const pkg = readJson(path.join(dir, 'package.json')) || {};
     const pm = packageManager(repo, dir);
-    let run = pm;
+    app.run = pm;
     tools.push('node');
     if (!(await version(cache, pm))) {
-      if ((pm === 'pnpm' || pm === 'yarn') && (await version(cache, 'corepack'))) run = 'corepack ' + pm;
+      if ((pm === 'pnpm' || pm === 'yarn') && (await version(cache, 'corepack'))) app.run = 'corepack ' + pm;
       else app.blocked.push(pm);
     }
+    note('package manager: ' + app.run);
     const deps = Object.assign({}, pkg.dependencies, pkg.devDependencies);
     const installed = has(dir, 'node_modules') || (isWorkspace(repo) && has(repo, 'node_modules'));
-    if (Object.keys(deps).length && !installed) {
+    const needed = Object.keys(deps).length > 0;
+    note('node_modules: ' + (installed ? 'found' : needed ? 'missing' : 'not required'));
+    if (needed && !installed) {
       app.missing.push('node_modules');
-      let command = run + ' install --frozen-lockfile';
+      let command = app.run + ' install --frozen-lockfile';
       if (pm === 'npm') command = has(dir, 'package-lock.json') ? 'npm ci' : 'npm install';
       app.steps.push({ command });
     }
   }
-  const versions = [];
   for (const tool of tools) {
     const found = await version(cache, tool);
+    note(tool + ': ' + (found || 'not found'));
     if (!found) app.blocked.push(tool);
-    versions.push(found);
   }
-  const hash = crypto.createHash('sha1').update(versions.join('|') + has(dir, '.env'));
-  for (const name of ['package.json', 'composer.json', ...LOCKS]) {
-    if (has(dir, name)) hash.update(fs.readFileSync(path.join(dir, name)));
-  }
-  app.fingerprint = hash.digest('hex');
   return app;
 }
 
@@ -139,19 +141,28 @@ async function scan(repo) {
   const cache = new Map();
   const job = jobs.get(repo);
   const apps = [];
+  const checks = ['Checked at ' + new Date().toLocaleTimeString()];
   for (const dir of appDirs(repo)) {
     const app = await inspect(repo, dir, cache);
-    const error = (job && job.errors[app.rel]) || '';
+    const result = (job && job.results[app.rel]) || null;
+    checks.push(...app.checks);
     apps.push({
       rel: app.rel,
-      framework: stack.detect(dir).electron.present ? 'electron' : app.framework,
+      framework: app.framework,
       missing: app.missing,
       blocked: app.blocked,
-      ready: !app.missing.length && !app.blocked.length && !error,
-      error,
+      ready: !app.missing.length && !app.blocked.length && !(result && result.ok === false),
+      result,
     });
   }
-  return { apps, running: !!(job && job.running), current: job ? job.current : '', log: job ? job.log : [] };
+  return {
+    apps,
+    checks,
+    running: !!(job && job.running),
+    current: job ? job.current : '',
+    log: job ? job.log : [],
+    jobs: Array.from(jobs, ([jobRepo, j]) => ({ repo: jobRepo, running: j.running })),
+  };
 }
 
 function launch(job, command, cwd, onText) {
@@ -177,68 +188,88 @@ function install(job, command, cwd, onText) {
   });
 }
 
-async function startTest(job, command, cwd, onText) {
+async function startTest(job, command, cwd, electron, onText) {
   let url = '';
   let ready = false;
-  let exited = false;
+  let broken = false;
+  let exitCode;
   const child = launch(job, command, cwd, (text) => {
     const match = URL_RE.exec(text);
     if (match) url = match[0].replace('0.0.0.0', 'localhost');
     if (READY_RE.test(text)) ready = true;
+    if (electron && ELECTRON_FAIL_RE.test(text)) broken = true;
     onText(text);
   });
-  child.on('exit', () => {
-    exited = true;
+  child.on('exit', (code) => {
+    exitCode = code;
   });
-  const deadline = Date.now() + START_TIMEOUT_MS;
+  const started = Date.now();
   let passed = false;
-  while (!passed && !exited && !job.cancelled && Date.now() < deadline) {
+  while (!passed && !broken && exitCode === undefined && !job.cancelled && Date.now() - started < START_TIMEOUT_MS) {
     await sleep(1000);
-    passed = url ? await probe(url) : ready;
+    if (electron) passed = Date.now() - started >= ELECTRON_ALIVE_MS;
+    else passed = url ? await probe(url) : ready;
   }
-  const ok = passed && !exited;
-  killTree(child);
-  return ok;
+  const ok = passed && !broken && exitCode === undefined;
+  if (exitCode === undefined) killTree(child);
+  if (ok) return { ok, text: electron ? 'test passed: stayed running' : 'test passed' };
+  if (broken) return { ok, text: 'test failed: startup error, see the log' };
+  if (exitCode === 0 && electron) return { ok, text: 'test failed: closed early, another copy may be running' };
+  if (exitCode !== undefined) return { ok, text: 'test failed: exited with code ' + exitCode };
+  return { ok, text: 'test failed: no ready signal' };
+}
+
+function startCommand(repo, app) {
+  if (has(app.dir, 'artisan')) return 'php artisan serve';
+  if (!app.electron) {
+    const planned = planLaunch(repo, [app.dir]).items[0];
+    return planned ? planned.command : '';
+  }
+  const pkg = readJson(path.join(app.dir, 'package.json')) || {};
+  const name = ['start', 'dev'].find((n) => pkg.scripts && pkg.scripts[n]);
+  return name ? app.run + ' run ' + name : '';
 }
 
 async function prepare(repo, rel, job, onText) {
   const dir = path.resolve(repo, rel);
   const app = await inspect(repo, dir, new Map());
+  app.checks.forEach(onText);
   if (app.blocked.length) throw new Error('Install these first: ' + app.blocked.join(', '));
   for (const step of app.steps) {
     if (job.cancelled) return;
     if (step.copyEnv) {
+      onText('copying .env.example to .env');
       fs.copyFileSync(path.join(dir, '.env.example'), path.join(dir, '.env'), fs.constants.COPYFILE_EXCL);
     } else if (!step.onlyIfNoKey || needsKey(dir)) {
       onText('$ ' + step.command);
       if (!(await install(job, step.command, dir, onText))) throw new Error('"' + step.command + '" failed');
     }
   }
-  const planned = has(dir, 'artisan') ? { command: 'php artisan serve' } : planLaunch(repo, [dir]).items[0];
-  if (planned && !job.cancelled) {
-    onText('$ ' + planned.command + '   (start test)');
-    if (!(await startTest(job, planned.command, dir, onText)) && !job.cancelled) {
-      throw new Error('Start test failed: ' + planned.command);
-    }
-  }
   if (job.cancelled) return;
-  const after = await inspect(repo, dir, new Map());
-  const store = readJson(storeFile) || {};
-  store[repo] = Object.assign({}, store[repo], { [rel]: after.fingerprint });
-  fs.writeFileSync(storeFile, JSON.stringify(store, null, 2));
+  const command = startCommand(repo, app);
+  if (!command) {
+    job.results[rel] = { ok: null, text: 'no start script to test' };
+    onText('[' + rel + '] no start script to test');
+    return;
+  }
+  onText('$ ' + command + '   (start test)');
+  const result = await startTest(job, command, dir, app.electron, onText);
+  if (job.cancelled) return;
+  job.results[rel] = result;
+  onText('[' + rel + '] ' + result.text);
 }
 
 async function run(repo, rels, emit) {
   const existing = jobs.get(repo);
   if (existing && existing.running) return;
-  const job = { running: true, cancelled: false, child: null, current: '', log: [], errors: {} };
+  const job = { running: true, cancelled: false, child: null, current: '', log: [], results: {} };
   jobs.set(repo, job);
-  const known = new Set(appDirs(repo).map((d) => path.relative(repo, d).split(path.sep).join('/') || '.'));
+  const known = new Set(appDirs(repo).map((d) => relOf(repo, d)));
   const onText = (text) => {
     const line = text.trimEnd();
     if (!line) return;
     job.log.push(line);
-    if (job.log.length > 200) job.log.shift();
+    if (job.log.length > MAX_LOG) job.log.shift();
     emit({ repo, line });
   };
   for (const rel of rels.filter((r) => known.has(r))) {
@@ -248,11 +279,12 @@ async function run(repo, rels, emit) {
     try {
       await prepare(repo, rel, job, onText);
     } catch (e) {
-      job.errors[rel] = e.message;
+      job.results[rel] = { ok: false, text: e.message };
       onText(e.message);
       break;
     }
   }
+  onText(job.cancelled ? 'Cancelled.' : 'Finished.');
   job.running = false;
   job.current = '';
   emit({ repo, refresh: true });
@@ -269,4 +301,4 @@ function cancelAll() {
   for (const repo of jobs.keys()) cancel(repo);
 }
 
-module.exports = { init, scan, run, cancel, cancelAll };
+module.exports = { scan, run, cancel, cancelAll };
