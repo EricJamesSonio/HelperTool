@@ -62,6 +62,22 @@ export async function mountPassive(container) {
       ? 'On - ' + settings.bindingCount + ' chat(s) bound, ' + ago(settings.lastActivityAt)
       : 'Off - AI tabs are not answered automatically');
 
+    const probeTime = settings.lastBridgeProbeAt
+      ? new Date(settings.lastBridgeProbeAt).toLocaleTimeString()
+      : 'never';
+    const replyTime = settings.lastPassiveReplyAt
+      ? new Date(settings.lastPassiveReplyAt).toLocaleTimeString()
+      : 'never';
+    const replyReason = settings.lastPassiveReplyReason || 'no reply received';
+    const trace = node('span', 'atk-muted',
+      'AI Tabs checks: ' + settings.bridgeProbeCount + ', last ' + probeTime
+      + ' | Helper reply: ' + replyReason + ', last ' + replyTime
+      + (settings.lastPassiveReplyTicketId ? ' · ' + settings.lastPassiveReplyTicketId : ''));
+
+    const check = node('button', 'atk-btn atk-btn--ghost', 'Refresh status');
+    check.type = 'button';
+    check.addEventListener('click', () => reload().catch((err) => { note = err.message; draw(); }));
+
     const select = document.createElement('select');
     select.style.cssText = 'width:auto;min-width:180px';
     for (const repo of data.repos) {
@@ -102,7 +118,7 @@ export async function mountPassive(container) {
       await reload();
     });
 
-    bar.append(toggleLabel, status, select, copy, fallbackLabel, forget);
+    bar.append(toggleLabel, status, trace, check, select, copy, fallbackLabel, forget);
     if (note) {
       const line = node('div', 'atk-muted', note);
       line.style.cssText = 'flex:1 0 100%';
