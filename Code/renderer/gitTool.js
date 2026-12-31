@@ -9,6 +9,7 @@ import GitToolUI from './gitTool/gitToolUI.js';
 import GitCommandHandler from './gitTool/gitCommandHandler.js';
 import { installPushChecks } from './gitTool/pushChecks.js';
 import { installDeployTab } from './gitTool/deployTab.js';
+import { installGitWatcher } from './gitTool/gitWatcher.js';
 
 installDeployTab(GitToolUI);
 
@@ -17,6 +18,7 @@ class GitTool {
     this.gitManager = new GitManager();
     this.gitCommandHandler = new GitCommandHandler(this.gitManager);
     installPushChecks(this.gitCommandHandler);
+    installGitWatcher(this.gitCommandHandler);
     this.gitToolUI = null;
     this.isInitialized = false;
     this.currentRepoPath = null;
@@ -43,7 +45,6 @@ class GitTool {
         success: true,
         state: result.state
       };
-
     } catch (error) {
       console.error('Error initializing Git Tool:', error);
 
@@ -75,7 +76,6 @@ class GitTool {
       console.log('Git Tool UI rendered');
 
       return { success: true };
-
     } catch (error) {
       console.error('Error rendering Git Tool UI:', error);
 

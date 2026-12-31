@@ -791,6 +791,11 @@ async function _run(key, item) {
     return;
   }
   try {
+    if (LAZY_KEYS.has(key)) {
+      const pending = _lazyInitTools(_feats);
+      _lazyStart();
+      await pending;
+    }
     if (key === 'automationTickets') {
       const mod = await import('../automationTool/index.js');
       if (mod.isOpen()) {
@@ -876,13 +881,11 @@ export async function handleRepoChange(newRepoPath) {
   if (on('graphify') && (_graphifyInitialized || _graphifyPanel)) await _destroyGraphify();
   sessionNotes.handleRepoChange(newRepoPath);
 
+  // Git Tool, Symbol Index and HelperChat initialise lazily, when their panel is opened.
+  // A repo switch only tears down the old instance.
   if (on('gitTool')) {
     _destroyGitTool();
-    _initializeGitTool(newRepoPath);
   }
-
-  // Symbol Index and HelperChat initialise lazily, when their panel is opened.
-  // A repo switch only tears down the old instance.
   if (on('symbolIndex')) {
     _destroySymbolIndexTool();
   }
@@ -1108,7 +1111,11 @@ async function _registerMcpTools() {
   }
 }
 
-async function _lazyInitTools(feats) {
+let _lazyPromise = null;
+let _lazyStart = null;
+const LAZY_KEYS = new Set(['api', 'secret', 'workspace', 'canvas', 'db', 'port', 'docker']);
+
+async function _loadLazyTools(feats) {
   if (feats.apiTool) {
     try {
       const mod = await import('../apiToolUI.js');
@@ -1118,7 +1125,7 @@ async function _lazyInitTools(feats) {
     } catch (err) { console.error('[Tools] API Tool failed:', err); }
 
     let _prevSidebarItems = null;
-    let _apiKeyHandler = () => {
+    const _apiKeyHandler = () => {
       if (!_apiTool || _apiTool.isApiToolPanelOpen?.()) return;
       if (!_prevSidebarItems) _prevSidebarItems = [...document.querySelectorAll('.tools-sidebar-item')];
       _prevSidebarItems.forEach(el => el.classList.remove('active'));
@@ -1165,6 +1172,14 @@ async function _lazyInitTools(feats) {
     }
     console.log('[Tools] Lazy init complete');
   } catch (err) { console.error('[Tools] Lazy init error:', err); }
+}
+async function _lazyInitTools(feats) {
+  if (!_lazyPromise) {
+    _lazyPromise = new Promise((resolve) => { _lazyStart = resolve; })
+      .then(() => _loadLazyTools(feats));
+    requestIdleCallback(() => _lazyStart(), { timeout: 3000 });
+  }
+  return _lazyPromise;
 }
 ICONS.repoConsole = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="16" height="14" rx="1.5"/><path d="M6 8l3 2-3 2"/><path d="M11 13h4"/></svg>';
 

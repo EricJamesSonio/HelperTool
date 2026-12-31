@@ -42,6 +42,7 @@ const symbolsJsonLoader = require('../database/symbolsJsonLoader');
 /**
  * @param {{}} _deps - no shared deps needed; GitOperations is instantiated per-call
  */
+require('./gitWatch_ipc.js').register();
 function register(_deps) {
 
     ipcMain.handle('git:status', async (event, repoPath) => {

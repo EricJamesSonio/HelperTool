@@ -102,6 +102,17 @@ const gitBridge = {
         checkConnectivity: (repoPath, filePaths)   => ipcRenderer.invoke('git:groupConnectivity', repoPath, filePaths),
         checkUpstream: (repoPath)                     => ipcRenderer.invoke('git:checkUpstream', { repoPath }),
         pushSetUpstream: (repoPath)                   => ipcRenderer.invoke('git:pushSetUpstream', { repoPath }),
+        watch: (repoPath, callback) => {
+            ipcRenderer.removeAllListeners('git:changed');
+            ipcRenderer.on('git:changed', (_event, data) => {
+                if (data.repoPath === repoPath) callback(data);
+            });
+            return ipcRenderer.invoke('git:watch', repoPath);
+        },
+        unwatch: (repoPath) => {
+            ipcRenderer.removeAllListeners('git:changed');
+            return ipcRenderer.invoke('git:unwatch', repoPath);
+        },
     },
 };
 

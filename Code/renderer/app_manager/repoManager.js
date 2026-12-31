@@ -241,7 +241,7 @@ let _lastSync = 0;
 let _fsTimer = 0;
 
 export function syncTreeFromDisk() {
-    if (!state.selectedRepoPath) return Promise.resolve(false);
+    if (!state.selectedRepoPath || !state.cachedTree) return Promise.resolve(false);
     if (_syncRun) {
         _syncAgain = true;
         return _syncRun;

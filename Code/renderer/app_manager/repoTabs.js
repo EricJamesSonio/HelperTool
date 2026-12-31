@@ -394,8 +394,10 @@ function build() {
 }
 
 async function preloadOthers() {
+  await new Promise((resolve) => setTimeout(resolve, 8000));
   for (const p of tabs.slice()) {
-    if (!same(p, state.selectedRepoPath)) await preload(p);
+    await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 5000 }));
+    if (tabs.some((t) => same(t, p)) && !same(p, state.selectedRepoPath)) await preload(p);
   }
 }
 

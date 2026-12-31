@@ -457,18 +457,20 @@ function init() {
       if (mods) mods.search.reset();
     });
   }
-  import('./wakatime.js')
-    .then((m) => m.init())
-    .catch((err) => console.error('[IDE] wakatime failed to load:', err));
-  import('./codeswampDock.js')
-    .then((m) => m.init())
-    .catch((err) => console.error('[IDE] code swamp dock failed to load:', err));
-  import('./chatHead/index.js')
-    .then((m) => m.init())
-    .catch((err) => console.error('[IDE] chat head failed to load:', err));
-  import('./missingTabs.js')
-    .then((m) => m.init())
-    .catch((err) => console.error('[IDE] missing tabs watcher failed to load:', err));
+  requestIdleCallback(() => {
+    import('./wakatime.js')
+      .then((m) => m.init())
+      .catch((err) => console.error('[IDE] wakatime failed to load:', err));
+    import('./codeswampDock.js')
+      .then((m) => m.init())
+      .catch((err) => console.error('[IDE] code swamp dock failed to load:', err));
+    import('./chatHead/index.js')
+      .then((m) => m.init())
+      .catch((err) => console.error('[IDE] chat head failed to load:', err));
+    import('./missingTabs.js')
+      .then((m) => m.init())
+      .catch((err) => console.error('[IDE] missing tabs watcher failed to load:', err));
+  }, { timeout: 4000 });
   if (readLS(LS_ON, DEFAULT_PREFERENCES.ide.startOnLaunch ? '1' : '0') === '1') setActive(true);
 }
 
