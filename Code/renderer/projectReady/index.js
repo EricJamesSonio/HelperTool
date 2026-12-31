@@ -242,6 +242,15 @@ function onEvent(payload) {
   if (modal && payload.repo === viewRepo) paintLog();
 }
 
+let checkTimer = 0;
+
+function scheduleCheck() {
+  clearTimeout(checkTimer);
+  const delay = Math.max(3000, 12000 - performance.now());
+  checkTimer = setTimeout(() => {
+    requestIdleCallback(() => refresh(state.selectedRepoPath), { timeout: 5000 });
+  }, delay);
+}
 function mount() {
   const group = document.querySelector('#ideActivityBar .ide-ab-top');
   if (!group) {
@@ -249,7 +258,8 @@ function mount() {
     return;
   }
   group.appendChild(button);
-  refresh(state.selectedRepoPath);
+  paintButton();
+  scheduleCheck();
 }
 
 export function init() {
@@ -271,7 +281,8 @@ export function init() {
   document.addEventListener('repo:switched', () => {
     if (modal) modal.close();
     unchecked.clear();
-    refresh(state.selectedRepoPath);
+    paintButton();
+    scheduleCheck();
   });
   mount();
 }
