@@ -284,6 +284,7 @@ if (!gotTheLock) {
 // Register all IPC modules
 // Staggered to free event loop for first paint + renderer init
 // ----------------------------
+require('./ipc/bootLog.js').install(__appStartTime);
 function registerAllIpc(onRepoSelected, syncIndexer, automationHandler) {
   const shared = { app, config, fileOps, docignoreUtils, codeOps, getMainWindow, onRepoSelected };
 
@@ -381,6 +382,8 @@ function registerAllIpc(onRepoSelected, syncIndexer, automationHandler) {
   };
 
   // Tier 0: Eager - needed before first paint
+  safeRegister('features_ipc', () => require('./ipc/features_ipc.js').register(shared));
+  safeRegister('repo_ipc', () => require('./ipc/repo_ipc.js').register(shared));
   require('./ipc/harness_ipc.js').register(shared);
   terminalIpc = require('./ipc/terminal_ipc.js'); terminalIpc.register(shared);
   serviceTrackerIpc.register();
@@ -388,8 +391,6 @@ function registerAllIpc(onRepoSelected, syncIndexer, automationHandler) {
 
   // Tier 1 (100ms): core modules + enabled common tools
   setTimeout(() => {
-    safeRegister('repo_ipc',        () => require('./ipc/repo_ipc.js').register(shared));
-    safeRegister('features_ipc',    () => require('./ipc/features_ipc.js').register(shared));
     safeRegister('secrets_ipc',     () => require('./ipc/secrets_ipc.js').register(shared));
     safeRegister('watcher_ipc',     () => require('./ipc/watcher_ipc.js').register(getMainWindow));
     safeRegister('git_ipc',         () => require('./ipc/git_ipc.js').register(shared));

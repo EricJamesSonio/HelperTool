@@ -86,6 +86,10 @@ import './gitAccounts/index.js';
 import './repoDetails/index.js';
 import { setExtraShortcuts } from './shortcutExtras.js';
 import './blueprintShortcut.js';
+import './app_manager/deferredCss.js';
+import './app_manager/bootLog.js';
+
+
 
 
 

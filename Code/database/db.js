@@ -53,20 +53,25 @@ async function initDatabase(app) {
   _db = new SQL.Database(buffer);
   _db.run('PRAGMA journal_mode=WAL');
   _db.run('PRAGMA foreign_keys=ON');
-  _dirty = false;
+  _dirty = !buffer;
 
   const _debugQuery = !!process.env.DEBUG_QUERY;
+  const readOnly = (sql) => typeof sql === 'string'
+    && /^\s*(SELECT\b|PRAGMA\b[^=]*$)/i.test(sql)
+    && !/;\s*\S/.test(sql);
+
   _db = new Proxy(_db, {
     get(target, prop) {
       const val = target[prop];
       if (typeof val === 'function' && (prop === 'run' || prop === 'exec' || prop === 'prepare')) {
         return function (...args) {
-          _dirty = true;
           if (_debugQuery && typeof args[0] === 'string') {
             const sql = args[0].replace(/\s+/g, ' ').trim().slice(0, 120);
             console.log(`[DB] ${prop}: ${sql}`);
           }
-          return val.apply(target, args);
+          const result = val.apply(target, args);
+          if (!readOnly(args[0])) _dirty = true;
+          return result;
         };
       }
       return val;
