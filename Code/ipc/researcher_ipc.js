@@ -3,22 +3,24 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const MAX_LIVE = 4;
-const IDLE_MS = 10 * 60 * 1000;
+const MAX_LIVE = 8;
 const SWEEP_MS = 30 * 1000;
 
+let _idleMs = 5 * 60 * 1000;
 let _getWin = null;
 let _tabs = [];
 let _activeId = null;
 let _attached = null;
-let _hidden = false;
-let _layout = { leftPanelWidth: 480, topOffset: 120 };
+let _hidden = true;
+let _layout = { leftPanelWidth: 480, topOffset: 134 };
 let _hookedWin = null;
 let _sweepTimer = null;
 let _saveTimer = null;
 
 const storeFile = () => path.join(app.getPath('userData'), 'researcher-tabs.json');
 const activeTab = () => _tabs.find((t) => t.id === _activeId);
+const liveCount = () => _tabs.filter((t) => t.view).length;
+const audible = (t) => t.view.webContents.isCurrentlyAudible();
 
 function mainWin() {
   const win = _getWin && _getWin();
@@ -148,13 +150,11 @@ function render() {
 
 function trim() {
   const others = _tabs
-    .filter((t) => t.view && t.id !== _activeId && !t.view.webContents.isCurrentlyAudible())
+    .filter((t) => t.view && t.id !== _activeId && !audible(t))
     .sort((a, b) => a.lastActive - b.lastActive);
-  let live = _tabs.filter((t) => t.view).length;
   for (const tab of others) {
-    if (live <= MAX_LIVE) break;
+    if (liveCount() <= MAX_LIVE) break;
     sleep(tab);
-    live -= 1;
   }
 }
 
@@ -165,7 +165,7 @@ function sweep() {
     if (!tab.view) continue;
     if (tab.id === _activeId && !_hidden) {
       tab.lastActive = now;
-    } else if (now - tab.lastActive > IDLE_MS && !tab.view.webContents.isCurrentlyAudible()) {
+    } else if (_idleMs && now - tab.lastActive >= _idleMs && !audible(tab)) {
       sleep(tab);
       slept = true;
     }
@@ -199,24 +199,52 @@ function closeTab(id) {
   if (index < 0) return;
   const [tab] = _tabs.splice(index, 1);
   sleep(tab);
-  if (_activeId !== id) {
-    changed();
-    return;
-  }
   const next = _tabs[index] || _tabs[index - 1];
-  if (next) {
+  if (_activeId === id && next) {
     activate(next);
     return;
   }
-  _activeId = null;
+  if (_activeId === id) _activeId = null;
   changed();
 }
 
-function removeAccount(accountId) {
-  for (const tab of _tabs.filter((t) => t.accountId === accountId)) sleep(tab);
-  _tabs = _tabs.filter((t) => t.accountId !== accountId);
-  changed();
+function wakeAll() {
+  const asleep = _tabs.filter((t) => !t.view).sort((a, b) => b.lastActive - a.lastActive);
+  asleep.slice(0, Math.max(0, MAX_LIVE - liveCount())).forEach((tab, i) => {
+    setTimeout(() => {
+      if (!_tabs.includes(tab) || liveCount() >= MAX_LIVE) return;
+      tab.lastActive = Date.now();
+      wake(tab);
+      changed();
+    }, i * 200);
+  });
 }
+
+const actions = {
+  new: ({ accountId, url }) => openTab(accountId, url, true),
+  activate: ({ id }) => {
+    const tab = _tabs.find((t) => t.id === id);
+    if (tab) activate(tab);
+  },
+  close: ({ id }) => closeTab(id),
+  removeAccount: ({ accountId }) => {
+    for (const t of _tabs.filter((x) => x.accountId === accountId)) closeTab(t.id);
+  },
+  sleep: ({ id }) => {
+    const tab = _tabs.find((t) => t.id === id);
+    if (!tab || id === _activeId) return;
+    sleep(tab);
+    changed();
+  },
+  sleepOthers: () => {
+    for (const t of _tabs) if (t.id !== _activeId) sleep(t);
+    changed();
+  },
+  wakeAll,
+  idle: ({ minutes }) => {
+    _idleMs = Math.max(0, Number(minutes) || 0) * 60 * 1000;
+  },
+};
 
 function hide() {
   const tab = activeTab();
@@ -237,12 +265,8 @@ function register(deps) {
     return { success: true, ...snapshot() };
   });
 
-  ipcMain.handle('researcher:tabs', (_e, { action, id, accountId, url }) => {
-    const tab = _tabs.find((t) => t.id === id);
-    if (action === 'new') openTab(accountId, url, true);
-    else if (action === 'activate' && tab) activate(tab);
-    else if (action === 'close') closeTab(id, url);
-    else if (action === 'removeAccount') removeAccount(accountId);
+  ipcMain.handle('researcher:tabs', (_e, payload) => {
+    if (actions[payload.action]) actions[payload.action](payload);
     return snapshot();
   });
 

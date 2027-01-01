@@ -1,5 +1,6 @@
 import { state } from '../state.js';
 import { getServiceType, getServiceTypes } from '../template.js';
+import { mountSidebar, toggleSidebar } from './sidebar.js';
 
 const COLORS = { chatgpt: '#19c37d', claude: '#cc8b54' };
 const types = new Map();
@@ -44,16 +45,19 @@ export function describe(accountId, url = '') {
 
 function chip(tab) {
   const account = describe(tab.accountId, tab.url);
+  const active = tab.id === _snapshot.activeId;
   const item = make('div', 'rs-chip');
   item.style.setProperty('--chip', account.color);
-  item.classList.toggle('active', tab.id === _snapshot.activeId);
+  item.classList.toggle('active', active);
   item.classList.toggle('sleeping', tab.sleeping);
   item.title = account.label + '\n' + tab.title + (tab.sleeping ? '\nAsleep, click to wake' : '');
 
   const main = button('rs-chip-main', '', 'activate', tab.id);
   main.append(make('span', 'rs-chip-account', account.label), make('span', 'rs-chip-title', tab.title));
 
-  item.append(make('span', 'rs-chip-dot'), main, button('rs-chip-close', '\u00d7', 'close', tab.id));
+  item.append(make('span', 'rs-chip-dot'), main);
+  if (!active && !tab.sleeping) item.append(button('rs-chip-close', '\u263E', 'sleep', tab.id));
+  item.append(button('rs-chip-close', '\u00d7', 'close', tab.id));
   return item;
 }
 
@@ -61,7 +65,11 @@ export function updateTabs(snapshot) {
   if (snapshot && snapshot.tabs) _snapshot = snapshot;
   if (!_bar) return;
 
-  _bar.replaceChildren(..._snapshot.tabs.map(chip), button('rs-chip-add', '+', 'picker'));
+  _bar.replaceChildren(
+    button('rs-chip-close', '\u2630', 'sidebar'),
+    ..._snapshot.tabs.map(chip),
+    button('rs-chip-add', '+', 'picker')
+  );
   document.getElementById('rsViewHost')?.classList.toggle('empty', !_snapshot.tabs.length);
 
   const active = _snapshot.tabs.find((t) => t.id === _snapshot.activeId);
@@ -139,6 +147,7 @@ function onClick(e) {
   const el = e.target.closest('button[data-action]');
   if (!el) return;
   if (el.dataset.action === 'picker') openPicker();
+  else if (el.dataset.action === 'sidebar') toggleSidebar();
   else send({ action: el.dataset.action, id: el.dataset.id });
 }
 
@@ -161,6 +170,7 @@ export function mountTabBar(accountId, onAccount) {
     host.id = 'rsViewHost';
     panel.append(_bar, host);
     window.electronAPI.researcher.onTabs(updateTabs);
+    mountSidebar(send);
   }
   updateTabs();
 }

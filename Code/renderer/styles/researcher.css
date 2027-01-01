@@ -899,3 +899,8 @@
 .rs-picker-row:hover { border-color: var(--chip); background: rgba(255,255,255,0.06); }
 .rs-picker-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rs-picker-meta { font-size: 0.72rem; color: var(--rs-muted); }
+.rs-resizer { width: 5px; flex-shrink: 0; cursor: col-resize; touch-action: none; }
+.rs-resizer:hover { background: var(--rs-accent); }
+.rs-sleepbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; font-size: 0.78rem; color: var(--rs-muted); }
+.rs-sleepbar select { background: var(--bg-elevated, #0f1929); color: var(--rs-text); border: 1px solid var(--rs-border); border-radius: 6px; padding: 3px; }
+.rs-sleepbar .rs-btn { padding: 4px 10px; font-size: 0.78rem; }
