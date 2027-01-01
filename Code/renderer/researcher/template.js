@@ -59,36 +59,31 @@ export function getTemplate() {
 
             <!-- SPLIT VIEW -->
             <div class="rs-split-view rs-hidden" id="rsSplitView">
-              <div class="rs-left-panel" id="rsLeftPanel">
-                <div class="rs-left-header">
-                  <span class="rs-left-title" id="rsLeftTitle">Researcher</span>
-                  <button class="rs-back-btn" id="rsBackBtn" title="Back to accounts">← Back</button>
-                </div>
-                <div class="rs-left-body">
-                  <div class="rs-save-account rs-hidden" id="rsSaveAccount">
-                    <div class="rs-save-info">Log in to your account in the browser panel on the right, then save it below.</div>
-                    <input type="text" class="rs-save-input" id="rsSaveInput" placeholder="e.g. my@email.com" autocomplete="off">
-                    <div class="rs-save-error" id="rsSaveError"></div>
-                    <button class="rs-btn rs-btn-primary" id="rsSaveBtn">Save Account</button>
-                  </div>
-                  <div class="rs-account-info rs-hidden" id="rsAccountInfo">
-                    <div class="rs-account-badge" id="rsAccountBadge"></div>
-                  </div>
-                  <textarea class="rs-textarea" id="rsTextarea" placeholder="Type your prompt here..."></textarea>
-                  <div class="rs-toolbar">
-                    <button class="rs-btn rs-btn-secondary" id="rsInsertTicketBtn">Insert Ticket</button>
-                    <button class="rs-btn rs-btn-secondary" id="rsApplyPromptBtn">Apply Prompt</button>
-                    <button class="rs-btn rs-btn-secondary" id="rsPlanningBtn">Planning</button>
-                    <button class="rs-btn rs-btn-secondary" id="rsStonesBtn">Stones</button>
-                    <button class="rs-btn rs-btn-secondary" id="rsKitBtn">Kit</button>
-                  </div>
-                  <div class="rs-actions">
-                    <button class="rs-btn rs-btn-primary" id="rsCopyBtn">Copy</button>
-                    <button class="rs-btn rs-btn-danger" id="rsClearBtn">Clear</button>
+              <div class="rs-split-body" id="rsSplitBody">
+                <div class="rs-left-panel" id="rsLeftPanel">
+                  <div class="rs-left-body">
+                    <div class="rs-save-account rs-hidden" id="rsSaveAccount">
+                      <div class="rs-save-info">Log in to your account in the browser panel on the right, then save it below.</div>
+                      <input type="text" class="rs-save-input" id="rsSaveInput" placeholder="e.g. my@email.com" autocomplete="off">
+                      <div class="rs-save-error" id="rsSaveError"></div>
+                      <button class="rs-btn rs-btn-primary" id="rsSaveBtn">Save Account</button>
+                    </div>
+                    <textarea class="rs-textarea" id="rsTextarea" placeholder="Type your prompt here..."></textarea>
+                    <div class="rs-toolbar">
+                      <button class="rs-btn rs-btn-secondary" id="rsInsertTicketBtn">Insert Ticket</button>
+                      <button class="rs-btn rs-btn-secondary" id="rsApplyPromptBtn">Apply Prompt</button>
+                      <button class="rs-btn rs-btn-secondary" id="rsPlanningBtn">Planning</button>
+                      <button class="rs-btn rs-btn-secondary" id="rsStonesBtn">Stones</button>
+                      <button class="rs-btn rs-btn-secondary" id="rsKitBtn">Kit</button>
+                    </div>
+                    <div class="rs-actions">
+                      <button class="rs-btn rs-btn-primary" id="rsCopyBtn">Copy</button>
+                      <button class="rs-btn rs-btn-danger" id="rsClearBtn">Clear</button>
+                    </div>
                   </div>
                 </div>
+                <div class="rs-right-panel" id="rsRightPanel"></div>
               </div>
-              <div class="rs-right-panel" id="rsRightPanel"></div>
             </div>
           </div>
         </div>

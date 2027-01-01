@@ -9,6 +9,7 @@ let _bar = null;
 let _currentId = null;
 let _shownTabId = null;
 let _onAccount = null;
+let _onAccounts = null;
 let _snapshot = { activeId: null, tabs: [] };
 
 function make(tag, className, text) {
@@ -70,6 +71,7 @@ export function updateTabs(snapshot) {
 
   _bar.replaceChildren(
     button('rs-chip-close', '\u2630', 'sidebar'),
+    button('rs-strip-accounts', 'Accounts', 'accounts'),
     ..._snapshot.tabs.map(chip),
     button('rs-chip-add', '+', 'picker')
   );
@@ -151,14 +153,17 @@ function onClick(e) {
   if (!el) return;
   if (el.dataset.action === 'picker') openPicker();
   else if (el.dataset.action === 'sidebar') toggleSidebar();
+  else if (el.dataset.action === 'accounts') _onAccounts?.();
   else send({ action: el.dataset.action, id: el.dataset.id });
 }
 
-export function mountTabBar(accountId, onAccount) {
+export function mountTabBar(accountId, onAccount, onAccounts) {
   _currentId = accountId;
   _onAccount = onAccount;
+  _onAccounts = onAccounts;
+  const splitView = document.getElementById('rsSplitView');
   const panel = document.getElementById('rsRightPanel');
-  if (!panel) return;
+  if (!splitView || !panel) return;
   if (!_bar) {
     _bar = make('div', 'rs-strip');
     _bar.addEventListener('click', onClick);
@@ -171,7 +176,8 @@ export function mountTabBar(accountId, onAccount) {
     }, { passive: true });
     const host = make('div', '');
     host.id = 'rsViewHost';
-    panel.append(_bar, host);
+    splitView.prepend(_bar);
+    panel.append(host);
     window.electronAPI.researcher.onTabs(updateTabs);
     mountSidebar(send);
   }

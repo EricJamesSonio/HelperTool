@@ -8,27 +8,13 @@ let _editorReady = false;
 
 const byId = (id) => document.getElementById(id);
 
-function showBadge(text) {
-  byId('rsSaveAccount')?.classList.add('rs-hidden');
-  byId('rsAccountInfo')?.classList.remove('rs-hidden');
-  const badge = byId('rsAccountBadge');
-  if (badge) badge.textContent = text;
-}
-
 function showAccount(account) {
   state.activeUrl = account.url;
   state.selectedAccount = { url: account.url, name: account.name, type: account.type, id: account.id };
 
-  const titleEl = byId('rsLeftTitle');
-  if (titleEl) titleEl.textContent = account.name;
-
-  if (state.accounts.some((a) => a.id === account.id)) {
-    showBadge(account.name);
-    return;
-  }
-  byId('rsSaveAccount')?.classList.remove('rs-hidden');
-  byId('rsAccountInfo')?.classList.add('rs-hidden');
-  setupSaveAccount(account);
+  const saved = state.accounts.some((a) => a.id === account.id);
+  byId('rsSaveAccount')?.classList.toggle('rs-hidden', saved);
+  if (!saved) setupSaveAccount(account);
 }
 
 export function openSplitView(researcher, accountId) {
@@ -43,12 +29,6 @@ export function openSplitView(researcher, accountId) {
   if (!_editorReady) {
     _editorReady = true;
     initPromptEditor();
-    const backBtn = byId('rsBackBtn');
-    if (backBtn) {
-      backBtn.textContent = 'Accounts';
-      backBtn.title = 'Manage accounts';
-      backBtn.addEventListener('click', goBack);
-    }
   }
 
   ensureBrowserView(researcher.url, accountId);
@@ -128,9 +108,10 @@ function getLayoutHints() {
 }
 
 export async function ensureBrowserView(url, accountId) {
-  mountTabBar(accountId, (account) => {
+  const onAccount = (account) => {
     if (isSplitViewActive()) showAccount(account);
-  });
+  };
+  mountTabBar(accountId, onAccount, goBack);
   updateTabs(await window.electronAPI.researcher.createBrowserView(url, getLayoutHints(), accountId));
 }
 
