@@ -754,6 +754,11 @@ const researcherBridge = {
   navigate: (url) => ipcRenderer.invoke('researcher:navigate', { url }),
   hideBrowserView: () => ipcRenderer.invoke('researcher:hideBrowserView'),
   showBrowserView: () => ipcRenderer.invoke('researcher:showBrowserView'),
+  tabs: (payload) => ipcRenderer.invoke('researcher:tabs', payload),
+  onTabs: (callback) => {
+    ipcRenderer.removeAllListeners('researcher:tabsChanged');
+    ipcRenderer.on('researcher:tabsChanged', (_event, data) => callback(data));
+  },
   readClipboard: async () => JSON.parse(await ipcRenderer.invoke('researcherAssist:readClipboard')),
   writeClipboard: async (text) => JSON.parse(await ipcRenderer.invoke('researcherAssist:writeClipboard', text)),
   tempFile: async (name) => JSON.parse(await ipcRenderer.invoke('researcherAssist:tempFile', name)),

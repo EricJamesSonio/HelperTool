@@ -54,4 +54,5 @@ export function addAccount(account) {
 export function removeAccount(id) {
   state.accounts = state.accounts.filter(a => a.id !== id);
   saveAccounts();
+  window.electronAPI.researcher.tabs({ action: 'removeAccount', accountId: id });
 }

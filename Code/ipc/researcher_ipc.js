@@ -1,185 +1,281 @@
-const { BrowserView, ipcMain } = require('electron');
+const { WebContentsView, ipcMain, app } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 
-let _view = null;
-let _viewAccountId = null;
-let _mainWindow = null;
+const MAX_LIVE = 4;
+const IDLE_MS = 10 * 60 * 1000;
+const SWEEP_MS = 30 * 1000;
 
-// The only two things the renderer is allowed to tell us — pure layout
-// choices (how wide the left panel is, how far down the header pushes
-// content). Everything else (the actual x/y/width/height of the
-// BrowserView) is computed HERE from the window's real content bounds,
-// so it can never drift out of sync with the window or overflow it.
-let _layout = { leftPanelWidth: 480, topOffset: 84 };
+let _getWin = null;
+let _tabs = [];
+let _activeId = null;
+let _attached = null;
 let _hidden = false;
+let _layout = { leftPanelWidth: 480, topOffset: 120 };
+let _hookedWin = null;
+let _sweepTimer = null;
+let _saveTimer = null;
 
-/**
- * Single source of truth for BrowserView bounds. Always derived from
- * win.getContentBounds() — the actual, current, authoritative size of
- * the window's content area (never the renderer's possibly-stale
- * window.innerWidth, never a separately-measured rect that can
- * disagree with the window).
- */
-function computeBounds(win) {
-  if (_hidden) return { x: 0, y: 0, width: 0, height: 0 };
-  const content = win.getContentBounds(); // { x, y, width, height } — x/y always 0 here since we only need width/height
-  const { leftPanelWidth, topOffset } = _layout;
+const storeFile = () => path.join(app.getPath('userData'), 'researcher-tabs.json');
+const activeTab = () => _tabs.find((t) => t.id === _activeId);
 
-  const x = leftPanelWidth;
-  const y = topOffset;
-  const width = Math.max(100, content.width - leftPanelWidth);
-  const height = Math.max(100, content.height - topOffset);
-
-  return { x, y, width, height };
+function mainWin() {
+  const win = _getWin && _getWin();
+  return win && !win.isDestroyed() ? win : null;
 }
 
-function applyBounds() {
-  if (!_view || !_mainWindow) return;
-  const win = _mainWindow();
-  if (!win) return;
+function load() {
   try {
-    _view.setBounds(computeBounds(win));
+    const saved = JSON.parse(fs.readFileSync(storeFile(), 'utf8'));
+    _tabs = saved.map((t) => ({ ...t, view: null }));
+  } catch (_) {
+    _tabs = [];
+  }
+  const latest = [..._tabs].sort((a, b) => b.lastActive - a.lastActive)[0];
+  _activeId = latest ? latest.id : null;
+}
+
+function saveNow() {
+  clearTimeout(_saveTimer);
+  _saveTimer = null;
+  try {
+    const data = _tabs.map(({ view, ...rest }) => rest);
+    fs.writeFileSync(storeFile(), JSON.stringify(data));
   } catch (err) {
-    console.error('[researcher_ipc] applyBounds failed:', err.message);
+    console.error('[researcher] save failed:', err.message);
   }
 }
 
-let _resizeListenersAttached = false;
+function snapshot() {
+  return {
+    activeId: _activeId,
+    tabs: _tabs.map((t) => ({ id: t.id, accountId: t.accountId, url: t.url, title: t.title, sleeping: !t.view })),
+  };
+}
 
-// Self-healing: whenever the window itself changes size for ANY reason
-// (drag-resize, maximize, unmaximize, moved to a different monitor),
-// immediately re-fit the BrowserView using the last known layout. This
-// is what makes it stop drifting — main no longer waits for the
-// renderer to notice and tell it. Idempotent + deferred so it works
-// regardless of whether the window exists yet when register() runs.
-function ensureResizeListeners() {
-  if (_resizeListenersAttached) return;
-  const win = _mainWindow && _mainWindow();
-  if (!win) return;
+function changed() {
+  if (!_saveTimer) _saveTimer = setTimeout(saveNow, 500);
+  const win = mainWin();
+  if (win) win.webContents.send('researcher:tabsChanged', snapshot());
+}
+
+function detach() {
+  const win = mainWin();
+  if (_attached && win) win.contentView.removeChildView(_attached);
+  _attached = null;
+}
+
+function sleep(tab) {
+  const view = tab.view;
+  if (!view) return;
+  if (_attached === view) detach();
+  tab.view = null;
+  if (!view.webContents.isDestroyed()) view.webContents.close();
+}
+
+function wake(tab) {
+  if (tab.view) return;
+  const view = new WebContentsView({
+    webPreferences: {
+      partition: 'persist:researcher-' + tab.accountId,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  tab.view = view;
+  const wc = view.webContents;
+  wc.on('page-title-updated', (_e, title) => {
+    tab.title = title;
+    changed();
+  });
+  wc.on('did-navigate', (_e, url) => {
+    tab.url = url;
+    changed();
+  });
+  wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+    if (!isMainFrame) return;
+    tab.url = url;
+    changed();
+  });
+  wc.on('render-process-gone', () => {
+    sleep(tab);
+    changed();
+  });
+  wc.loadURL(tab.url).catch(() => {});
+}
+
+function applyBounds() {
+  const win = mainWin();
+  if (!win || !_attached) return;
+  const { width, height } = win.getContentBounds();
+  const { leftPanelWidth, topOffset } = _layout;
+  _attached.setBounds({
+    x: leftPanelWidth,
+    y: topOffset,
+    width: Math.max(100, width - leftPanelWidth),
+    height: Math.max(100, height - topOffset),
+  });
+}
+
+function hookWindow(win) {
+  if (_hookedWin === win) return;
+  _hookedWin = win;
   win.on('resize', applyBounds);
   win.on('maximize', applyBounds);
   win.on('unmaximize', applyBounds);
-  win.on('move', applyBounds); // catches cross-monitor DPI changes
-  _resizeListenersAttached = true;
 }
 
-function register({ getMainWindow }) {
-  _mainWindow = getMainWindow;
-  ensureResizeListeners();
+function render() {
+  const win = mainWin();
+  const tab = activeTab();
+  if (!win || !tab || _hidden) {
+    detach();
+    return;
+  }
+  hookWindow(win);
+  wake(tab);
+  if (_attached !== tab.view) {
+    detach();
+    win.contentView.addChildView(tab.view);
+    _attached = tab.view;
+  }
+  tab.lastActive = Date.now();
+  applyBounds();
+}
 
-  ipcMain.handle('researcher:createBrowserView', (event, { url, accountId, layout }) => {
-    try {
-      const winNow = _mainWindow();
-      if (!winNow) return { success: false, error: 'no main window' };
-      ensureResizeListeners(); // safe no-op if already attached
+function trim() {
+  const others = _tabs
+    .filter((t) => t.view && t.id !== _activeId && !t.view.webContents.isCurrentlyAudible())
+    .sort((a, b) => a.lastActive - b.lastActive);
+  let live = _tabs.filter((t) => t.view).length;
+  for (const tab of others) {
+    if (live <= MAX_LIVE) break;
+    sleep(tab);
+    live -= 1;
+  }
+}
 
-      if (layout) _layout = { ..._layout, ...layout };
-
-      // Destroy current view if switching to a different account
-      if (_view && _viewAccountId !== accountId) {
-        winNow.removeBrowserView(_view);
-        _view.webContents.destroy();
-        _view = null;
-        _viewAccountId = null;
-      }
-
-      // Reuse existing view if same account
-      if (_view) {
-        _view.webContents.loadURL(url);
-        applyBounds();
-        return { success: true };
-      }
-
-      const webPreferences = {
-        nodeIntegration: false,
-        contextIsolation: true,
-        sandbox: true,
-      };
-
-      // Isolate sessions per account so each keeps its own login cookies
-      if (accountId) {
-        webPreferences.partition = 'persist:researcher-' + accountId;
-      }
-
-      _view = new BrowserView({ webPreferences });
-      _viewAccountId = accountId;
-
-      winNow.setBrowserView(_view);
-      _view.webContents.loadURL(url);
-      applyBounds();
-
-      _view.webContents.on('destroyed', () => { _view = null; _viewAccountId = null; });
-      _view.webContents.on('unresponsive', () => { console.warn('[researcher] BrowserView unresponsive'); });
-      _view.webContents.on('render-process-gone', (e, d) => { console.warn('[researcher] render-process-gone', d); });
-      _view.webContents.on('did-fail-load', (e, c, desc) => { console.warn('[researcher] did-fail-load', c, desc); });
-
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message };
+function sweep() {
+  const now = Date.now();
+  let slept = false;
+  for (const tab of _tabs) {
+    if (!tab.view) continue;
+    if (tab.id === _activeId && !_hidden) {
+      tab.lastActive = now;
+    } else if (now - tab.lastActive > IDLE_MS && !tab.view.webContents.isCurrentlyAudible()) {
+      sleep(tab);
+      slept = true;
     }
+  }
+  if (slept) changed();
+}
+
+function activate(tab) {
+  const previous = activeTab();
+  if (previous) previous.lastActive = Date.now();
+  _activeId = tab.id;
+  tab.lastActive = Date.now();
+  _hidden = false;
+  render();
+  trim();
+  changed();
+}
+
+function openTab(accountId, url, fresh) {
+  const mine = _tabs.filter((t) => t.accountId === accountId).sort((a, b) => b.lastActive - a.lastActive);
+  let tab = fresh ? null : mine[0];
+  if (!tab) {
+    tab = { id: crypto.randomUUID().slice(0, 8), accountId, url, title: 'New tab', lastActive: 0, view: null };
+    _tabs.push(tab);
+  }
+  activate(tab);
+}
+
+function closeTab(id) {
+  const index = _tabs.findIndex((t) => t.id === id);
+  if (index < 0) return;
+  const [tab] = _tabs.splice(index, 1);
+  sleep(tab);
+  if (_activeId !== id) {
+    changed();
+    return;
+  }
+  const next = _tabs[index] || _tabs[index - 1];
+  if (next) {
+    activate(next);
+    return;
+  }
+  _activeId = null;
+  changed();
+}
+
+function removeAccount(accountId) {
+  for (const tab of _tabs.filter((t) => t.accountId === accountId)) sleep(tab);
+  _tabs = _tabs.filter((t) => t.accountId !== accountId);
+  changed();
+}
+
+function hide() {
+  const tab = activeTab();
+  if (tab) tab.lastActive = Date.now();
+  _hidden = true;
+  detach();
+  return { success: true };
+}
+
+function register(deps) {
+  _getWin = deps.getMainWindow;
+  load();
+  _sweepTimer = setInterval(sweep, SWEEP_MS);
+
+  ipcMain.handle('researcher:createBrowserView', (_e, { url, accountId, layout }) => {
+    if (layout) _layout = { ..._layout, ...layout };
+    openTab(accountId, url, false);
+    return { success: true, ...snapshot() };
   });
 
-  ipcMain.handle('researcher:resizeBrowserView', (event, { layout } = {}) => {
-    try {
-      if (!_view) return { success: false, error: 'no browser view' };
-      if (layout) _layout = { ..._layout, ...layout };
-      applyBounds();
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
+  ipcMain.handle('researcher:tabs', (_e, { action, id, accountId, url }) => {
+    const tab = _tabs.find((t) => t.id === id);
+    if (action === 'new') openTab(accountId, url, true);
+    else if (action === 'activate' && tab) activate(tab);
+    else if (action === 'close') closeTab(id, url);
+    else if (action === 'removeAccount') removeAccount(accountId);
+    return snapshot();
   });
 
-  ipcMain.handle('researcher:destroyBrowserView', () => {
-    try {
-      if (!_view) return { success: true };
-      const winNow = _mainWindow();
-      if (winNow) winNow.removeBrowserView(_view);
-      _view.webContents.destroy();
-      _view = null;
-      _viewAccountId = null;
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('researcher:navigate', (event, { url }) => {
-    try {
-      if (!_view) return { success: false, error: 'no browser view' };
-      _view.webContents.loadURL(url);
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('researcher:hideBrowserView', () => {
-    _hidden = true;
+  ipcMain.handle('researcher:resizeBrowserView', (_e, { layout } = {}) => {
+    if (layout) _layout = { ..._layout, ...layout };
     applyBounds();
+    return { success: true };
   });
 
+  ipcMain.handle('researcher:navigate', (_e, { url }) => {
+    const tab = activeTab();
+    if (!tab || !tab.view) return { success: false, error: 'no browser view' };
+    tab.view.webContents.loadURL(url).catch(() => {});
+    return { success: true };
+  });
+
+  ipcMain.handle('researcher:destroyBrowserView', hide);
+  ipcMain.handle('researcher:hideBrowserView', hide);
   ipcMain.handle('researcher:showBrowserView', () => {
     _hidden = false;
-    applyBounds();
+    render();
+    changed();
   });
+
+  require('./researcherAssist_ipc.js').register(deps);
 }
 
 function cleanup() {
-  try {
-    if (_view) {
-      const win = _mainWindow();
-      if (win) win.removeBrowserView(_view);
-      _view.webContents.destroy();
-      _view = null;
-      _viewAccountId = null;
-    }
-  } catch (_) {}
+  if (!_sweepTimer) return;
+  clearInterval(_sweepTimer);
+  _sweepTimer = null;
+  saveNow();
+  for (const tab of _tabs) sleep(tab);
 }
 
 module.exports = { register, cleanup };
-// Registers the assist panel clipboard and temp-file handlers together with the BrowserView handlers.
-const _registerBrowserView = module.exports.register;
-module.exports.register = function registerWithAssist(deps) {
-  _registerBrowserView(deps);
-  require('./researcherAssist_ipc.js').register(deps);
-};
