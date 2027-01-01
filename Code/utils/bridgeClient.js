@@ -143,3 +143,8 @@ function createClient(opts = {}) {
 }
 
 module.exports = Object.assign({ createClient }, createClient());
+const localClient = require('./localResearcherClient');
+
+module.exports = Object.assign({}, localClient, {
+  createClient: (opts) => (opts && (opts.fetch || opts.getPort) ? createClient(opts) : localClient),
+});

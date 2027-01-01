@@ -18,6 +18,7 @@ let _sweepTimer = null;
 let _saveTimer = null;
 
 const storeFile = () => path.join(app.getPath('userData'), 'researcher-tabs.json');
+const accountsFile = () => path.join(app.getPath('userData'), 'researcher-accounts.json');
 const activeTab = () => _tabs.find((t) => t.id === _activeId);
 const liveCount = () => _tabs.filter((t) => t.view).length;
 const audible = (t) => t.view.webContents.isCurrentlyAudible();
@@ -42,7 +43,7 @@ function saveNow() {
   clearTimeout(_saveTimer);
   _saveTimer = null;
   try {
-    const data = _tabs.map(({ view, ...rest }) => rest);
+    const data = _tabs.map(({ view, job, ...rest }) => rest);
     fs.writeFileSync(storeFile(), JSON.stringify(data));
   } catch (err) {
     console.error('[researcher] save failed:', err.message);
@@ -150,7 +151,7 @@ function render() {
 
 function trim() {
   const others = _tabs
-    .filter((t) => t.view && t.id !== _activeId && !audible(t))
+    .filter((t) => t.view && !t.job && t.id !== _activeId && !audible(t))
     .sort((a, b) => a.lastActive - b.lastActive);
   for (const tab of others) {
     if (liveCount() <= MAX_LIVE) break;
@@ -162,7 +163,7 @@ function sweep() {
   const now = Date.now();
   let slept = false;
   for (const tab of _tabs) {
-    if (!tab.view) continue;
+    if (!tab.view || tab.job) continue;
     if (tab.id === _activeId && !_hidden) {
       tab.lastActive = now;
     } else if (_idleMs && now - tab.lastActive >= _idleMs && !audible(tab)) {
@@ -220,6 +221,88 @@ function wakeAll() {
   });
 }
 
+function isClaudeUrl(url) {
+  try {
+    return new URL(url).hostname === 'claude.ai';
+  } catch (_) {
+    return false;
+  }
+}
+
+function accountNames() {
+  try {
+    return JSON.parse(fs.readFileSync(accountsFile(), 'utf8'));
+  } catch (_) {
+    return {};
+  }
+}
+
+function syncAccounts({ accounts }) {
+  const names = {};
+  for (const account of Array.isArray(accounts) ? accounts : []) {
+    if (account && account.id) names[account.id] = String(account.email || account.id);
+  }
+  try {
+    fs.writeFileSync(accountsFile(), JSON.stringify(names));
+  } catch (err) {
+    console.error('[researcher] account names not saved:', err.message);
+  }
+}
+
+function listAccounts() {
+  const names = accountNames();
+  const found = new Map();
+  for (const tab of _tabs) {
+    if (!isClaudeUrl(tab.url)) continue;
+    const awake = !!tab.view || found.get(tab.accountId)?.state === 'active';
+    found.set(tab.accountId, {
+      tabId: tab.accountId,
+      serviceId: 'claude',
+      serviceName: names[tab.accountId] || 'Claude',
+      state: awake ? 'active' : 'asleep',
+    });
+  }
+  return [...found.values()];
+}
+
+function openJobTab(accountId, url) {
+  if (!mainWin()) throw new Error('researcher_not_available');
+  const tab = {
+    id: crypto.randomUUID().slice(0, 8),
+    accountId,
+    url,
+    title: 'Ticket',
+    lastActive: Date.now(),
+    view: null,
+    job: true,
+  };
+  _tabs.push(tab);
+  wake(tab);
+  tab.view.setBounds({ x: 0, y: 0, width: 1200, height: 900 });
+  tab.view.webContents.setBackgroundThrottling(false);
+  changed();
+  return tab.id;
+}
+
+function getJobContents(id) {
+  const tab = _tabs.find((t) => t.id === id);
+  if (!tab) return null;
+  tab.job = true;
+  if (!tab.view) {
+    wake(tab);
+    tab.view.setBounds({ x: 0, y: 0, width: 1200, height: 900 });
+    changed();
+  }
+  return tab.view.webContents;
+}
+
+function releaseJobTab(id) {
+  const tab = _tabs.find((t) => t.id === id);
+  if (!tab) return;
+  tab.job = false;
+  tab.lastActive = Date.now();
+}
+
 const actions = {
   new: ({ accountId, url }) => openTab(accountId, url, true),
   activate: ({ id }) => {
@@ -232,20 +315,22 @@ const actions = {
   },
   sleep: ({ id }) => {
     const tab = _tabs.find((t) => t.id === id);
-    if (!tab || id === _activeId) return;
+    if (!tab || tab.job || id === _activeId) return;
     sleep(tab);
     changed();
   },
   sleepOthers: () => {
-    for (const t of _tabs) if (t.id !== _activeId) sleep(t);
+    for (const t of _tabs) if (t.id !== _activeId && !t.job) sleep(t);
     changed();
   },
   sleepAll: () => {
     _hidden = true;
-    for (const t of _tabs) sleep(t);
+    detach();
+    for (const t of _tabs) if (!t.job) sleep(t);
     changed();
   },
   wakeAll,
+  syncAccounts,
   idle: ({ minutes }) => {
     _idleMs = Math.max(0, Number(minutes) || 0) * 60 * 1000;
   },
@@ -307,4 +392,4 @@ function cleanup() {
   for (const tab of _tabs) sleep(tab);
 }
 
-module.exports = { register, cleanup };
+module.exports = { register, cleanup, listAccounts, openJobTab, getJobContents, releaseJobTab };

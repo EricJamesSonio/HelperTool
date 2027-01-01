@@ -9,15 +9,17 @@ export const state = {
   addingNew: false,
 };
 
+function syncAccounts() {
+  const accounts = state.accounts.map((a) => ({ id: a.id, email: a.email }));
+  window.electronAPI.researcher.tabs({ action: 'syncAccounts', accounts });
+}
+
 export function loadAccounts() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    console.log('[RS] loadAccounts raw:', raw);
     if (raw) {
       state.accounts = JSON.parse(raw);
-      console.log('[RS] loadAccounts parsed:', state.accounts.length, 'accounts');
-    } else {
-      console.log('[RS] loadAccounts: no saved data');
+      syncAccounts();
     }
   } catch (e) {
     console.error('[RS] loadAccounts error:', e);
@@ -26,9 +28,8 @@ export function loadAccounts() {
 
 export function saveAccounts() {
   try {
-    const data = JSON.stringify(state.accounts);
-    localStorage.setItem(STORAGE_KEY, data);
-    console.log('[RS] saveAccounts saved:', state.accounts.length, 'accounts, data length:', data.length);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.accounts));
+    syncAccounts();
   } catch (e) {
     console.error('[RS] saveAccounts error:', e);
   }
@@ -45,9 +46,7 @@ export function findAccountByEmail(email, type) {
 }
 
 export function addAccount(account) {
-  console.log('[RS] addAccount called with:', account.email, account.type, account.id);
   state.accounts.push(account);
-  console.log('[RS] addAccount after push, accounts:', state.accounts.length);
   saveAccounts();
 }
 
