@@ -29,6 +29,12 @@ const queues = new Map();
 let loaded = false;
 let saveTimer = null;
 let lastActivityAt = 0;
+let lastBridgeProbeAt = 0;
+let bridgeProbeCount = 0;
+let passiveReplySequence = 0;
+let lastPassiveReplyAt = 0;
+let lastPassiveReplyReason = '';
+let lastPassiveReplyTicketId = '';
 let handlerInstance = null;
 let protocolPromise = null;
 
@@ -398,13 +404,39 @@ function enqueue(key, work) {
 
 async function handleReply(body) {
   load();
+  const sequence = ++passiveReplySequence;
+  const setReplyStatus = (reason, ticketId) => {
+    if (sequence !== passiveReplySequence) return;
+    lastPassiveReplyReason = String(reason || '');
+    lastPassiveReplyTicketId = String(ticketId || '');
+  };
+  lastPassiveReplyAt = Date.now();
+  setReplyStatus('received');
   const input = body && typeof body === 'object' ? body : {};
-  if (!state.settings.enabled) return { ok: true, action: 'none', reason: 'passive_disabled' };
-  if (input.ticketId || input.jobId) return { ok: true, action: 'none', reason: 'job_owned' };
+  if (!state.settings.enabled) {
+    setReplyStatus('passive_disabled');
+    return { ok: true, action: 'none', reason: 'passive_disabled' };
+  }
+  if (input.ticketId || input.jobId) {
+    setReplyStatus('job_owned');
+    return { ok: true, action: 'none', reason: 'job_owned' };
+  }
   const text = typeof input.text === 'string' ? input.text : '';
-  if (!text.trim()) return { ok: true, action: 'none', reason: 'empty' };
+  if (!text.trim()) {
+    setReplyStatus('empty');
+    return { ok: true, action: 'none', reason: 'empty' };
+  }
   const key = keyOf(input);
-  return enqueue(key, () => run(input, text, key));
+  return enqueue(key, async () => {
+    try {
+      const result = await run(input, text, key);
+      setReplyStatus(result.reason || result.action || (result.ok ? 'accepted' : 'failed'), result.ticketId);
+      return result;
+    } catch (err) {
+      setReplyStatus('failed: ' + (err && err.message ? err.message : 'passive_failed'));
+      throw err;
+    }
+  });
 }
 
 function getSettings() {
@@ -414,12 +446,33 @@ function getSettings() {
     fallbackActiveRepo: state.settings.fallbackActiveRepo,
     bindingCount: Object.keys(state.bindings).length,
     lastActivityAt,
+    lastBridgeProbeAt,
+    bridgeProbeCount,
+    lastPassiveReplyAt,
+    lastPassiveReplyReason,
+    lastPassiveReplyTicketId,
   };
 }
 
+function recordBridgeProbe() {
+  load();
+  lastBridgeProbeAt = Date.now();
+  bridgeProbeCount += 1;
+}
+
 function getStatus() {
+  recordBridgeProbe();
   const settings = getSettings();
-  return { enabled: settings.enabled, bindings: settings.bindingCount, lastActivityAt };
+  return {
+    enabled: settings.enabled,
+    bindings: settings.bindingCount,
+    lastActivityAt,
+    lastBridgeProbeAt,
+    bridgeProbeCount,
+    lastPassiveReplyAt,
+    lastPassiveReplyReason,
+    lastPassiveReplyTicketId,
+  };
 }
 
 function setSettings(patch) {

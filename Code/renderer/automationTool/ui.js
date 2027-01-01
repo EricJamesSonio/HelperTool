@@ -306,11 +306,23 @@ export function showNewTicket() {
 
 function renderChrome() {
   const count = root.querySelector('[data-count]');
-  count.hidden = !state.tickets.length;
-  count.textContent = String(state.tickets.length);
+  const normalCount = state.tickets.filter((ticket) => !ticket.passive).length;
+  count.hidden = !normalCount;
+  count.textContent = String(normalCount);
+  const passiveCount = root.querySelector('[data-passive-count]');
+  const passiveTotal = state.tickets.filter((ticket) => ticket.passive).length;
+  passiveCount.hidden = !passiveTotal;
+  passiveCount.textContent = String(passiveTotal);
   const review = root.querySelector('[data-review]');
-  review.hidden = !state.reviewCount;
-  review.textContent = state.reviewCount + ' to review';
+  const normalReviewCount = state.tickets.filter((ticket) => !ticket.passive
+    && ticket.state === 'awaiting_human_review' && !ticket.reviewAcked).length;
+  review.hidden = !normalReviewCount;
+  review.textContent = normalReviewCount + ' to review';
+  const passiveReview = root.querySelector('[data-passive-review]');
+  const passiveReviewCount = state.tickets.filter((ticket) => ticket.passive
+    && ticket.state === 'awaiting_human_review' && !ticket.reviewAcked).length;
+  passiveReview.hidden = !passiveReviewCount;
+  passiveReview.textContent = passiveReviewCount + ' to review';
   const heading = root.closest('.automation-tool-panel')?.querySelector('.automation-tool-panel-title');
   if (heading) heading.textContent = state.reviewCount ? 'Automation · ' + state.reviewCount + ' review needed' : 'Automation';
 }
@@ -318,17 +330,21 @@ function renderChrome() {
 function renderAll() {
   if (!root) return;
   renderChrome();
-  if (state.view === 'tickets') renderList();
+  if (state.view === 'tickets' || state.view === 'passive') renderList();
   else if (state.view === 'detail') renderDetail();
   startLiveTicker(root);
 }
 
 function setView(view) {
   if (!root) return;
+  if (view === 'tickets' && state.view === 'detail' && state.listView === 'passive') view = 'passive';
+  if (view !== 'detail') state.listView = view;
   state.view = view;
-  for (const pane of root.querySelectorAll('[data-pane]')) pane.hidden = pane.dataset.pane !== view;
+  const activePane = view === 'passive' ? 'tickets' : view;
+  for (const pane of root.querySelectorAll('[data-pane]')) pane.hidden = pane.dataset.pane !== activePane;
   for (const tab of root.querySelectorAll('[data-view]')) {
-    const on = tab.dataset.view === view || (view === 'detail' && tab.dataset.view === 'tickets');
+    const activeListView = view === 'detail' ? state.listView : view;
+    const on = tab.dataset.view === activeListView;
     tab.classList.toggle('active', on);
     tab.setAttribute('aria-selected', String(on));
   }
@@ -385,9 +401,15 @@ function ticketActions(ticket, parent, withOpen) {
   actionButton(parent, 'Remove', async () => deleteTicket(ticket), 'danger');
 }
 
+function ticketsForListView() {
+  return state.tickets.filter((ticket) => (
+    state.listView === 'passive' ? ticket.passive === true : ticket.passive !== true
+  ));
+}
+
 function visibleTickets() {
   const query = state.query.trim().toLowerCase();
-  return state.tickets.filter((ticket) => {
+  return ticketsForListView().filter((ticket) => {
     if (state.filter !== 'all' && categoryOf(ticket.state) !== state.filter) return false;
     if (!query) return true;
     return [ticket.title, ticket.repoName, ticket.id, ticket.prompt]
@@ -398,11 +420,12 @@ function visibleTickets() {
 function renderList() {
   const chips = root.querySelector('[data-chips]');
   const list = root.querySelector('[data-list]');
+  const currentTickets = ticketsForListView();
   chips.replaceChildren();
   for (const filter of FILTERS) {
     const count = filter.key === 'all'
-      ? state.tickets.length
-      : state.tickets.filter((ticket) => categoryOf(ticket.state) === filter.key).length;
+      ? currentTickets.length
+      : currentTickets.filter((ticket) => categoryOf(ticket.state) === filter.key).length;
     const chip = node('button', 'atk-chip');
     chip.type = 'button';
     chip.dataset.category = filter.key;
@@ -418,10 +441,15 @@ function renderList() {
   const items = visibleTickets().sort((a, b) => b.updatedAt - a.updatedAt);
   if (!items.length) {
     const empty = node('div', 'atk-empty');
-    empty.appendChild(node('strong', '', state.tickets.length ? 'No tickets match this filter.' : 'No automation tickets yet.'));
-    empty.appendChild(node('span', '', state.tickets.length
+    const hasTickets = currentTickets.length > 0;
+    empty.appendChild(node('strong', '', hasTickets
+      ? 'No tickets match this filter.'
+      : state.listView === 'passive' ? 'No passive sessions detected yet.' : 'No automation tickets yet.'));
+    empty.appendChild(node('span', '', hasTickets
       ? 'Try another status or clear the search.'
-      : 'Create a ticket and it will appear here.'));
+      : state.listView === 'passive'
+        ? 'Marked replies received from AI Tabs will appear here with their activity.'
+        : 'Create a ticket and it will appear here.'));
     list.appendChild(empty);
     return;
   }
@@ -1031,6 +1059,7 @@ export function render(container, focusTicketId) {
   firstLoad = false;
   state.selectedId = focusTicketId || '';
   state.selectedStep = null;
+  state.listView = 'tickets';
   state.filter = 'all';
   state.query = '';
 
@@ -1042,6 +1071,7 @@ export function render(container, focusTicketId) {
   for (const tab of root.querySelectorAll('[data-view]')) {
     tab.addEventListener('click', () => {
       state.selectedId = '';
+      state.listView = tab.dataset.view;
       setView(tab.dataset.view);
     });
   }

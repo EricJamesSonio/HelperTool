@@ -6,6 +6,7 @@ export const state = {
   deleted: new Set(),
   busy: false,
   view: 'tickets',
+  listView: 'tickets',
   selectedId: '',
   selectedStep: null,
   filter: 'all',

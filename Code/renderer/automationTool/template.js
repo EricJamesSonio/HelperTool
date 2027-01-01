@@ -59,6 +59,11 @@ export function automationTemplate() {
             <span class="atk-count" data-count hidden></span>
             <span class="atk-count atk-count--warn" data-review hidden></span>
           </button>
+          <button type="button" class="atk-tab" role="tab" data-view="passive">
+            Passive
+            <span class="atk-count" data-passive-count hidden></span>
+            <span class="atk-count atk-count--warn" data-passive-review hidden></span>
+          </button>
         </div>
         <div class="atk-toolbar-right">
           <span class="atk-notice automation-tool-notice" role="status"></span>
