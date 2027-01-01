@@ -62,7 +62,10 @@ function chip(tab) {
 }
 
 export function updateTabs(snapshot) {
-  if (snapshot && snapshot.tabs) _snapshot = snapshot;
+  if (snapshot && snapshot.tabs) {
+    _snapshot = snapshot;
+    document.dispatchEvent(new CustomEvent('researcher:tabs', { detail: snapshot }));
+  }
   if (!_bar) return;
 
   _bar.replaceChildren(

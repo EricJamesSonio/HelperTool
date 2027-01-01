@@ -88,6 +88,7 @@ import { setExtraShortcuts } from './shortcutExtras.js';
 import './blueprintShortcut.js';
 import './app_manager/deferredCss.js';
 import './app_manager/bootLog.js';
+import './app_manager/researcherTab.js';
 
 
 

@@ -240,6 +240,11 @@ const actions = {
     for (const t of _tabs) if (t.id !== _activeId) sleep(t);
     changed();
   },
+  sleepAll: () => {
+    _hidden = true;
+    for (const t of _tabs) sleep(t);
+    changed();
+  },
   wakeAll,
   idle: ({ minutes }) => {
     _idleMs = Math.max(0, Number(minutes) || 0) * 60 * 1000;

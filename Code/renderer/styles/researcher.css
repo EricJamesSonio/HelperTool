@@ -904,3 +904,8 @@
 .rs-sleepbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; font-size: 0.78rem; color: var(--rs-muted); }
 .rs-sleepbar select { background: var(--bg-elevated, #0f1929); color: var(--rs-text); border: 1px solid var(--rs-border); border-radius: 6px; padding: 3px; }
 .rs-sleepbar .rs-btn { padding: 4px 10px; font-size: 0.78rem; }
+.rs-panel .rs-navbar { display: none; }
+.rt-tab.rs-toptab { flex: 0 0 auto; }
+.rt-tab.rs-toptab.asleep:not(.master) { opacity: 0.55; }
+body.rs-open .rt-list .rt-tab.master { background: transparent; }
+body.rs-open .rt-list .rt-tab.master::before { display: none; }

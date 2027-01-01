@@ -5,6 +5,10 @@ import { isSplitViewActive, restoreTabs } from './ui/splitView.js';
 
 let _initialized = false;
 
+function announce() {
+  document.dispatchEvent(new CustomEvent('researcher:visibility', { detail: { open: state.open } }));
+}
+
 export function initResearcher() {
   if (_initialized) return;
   _initialized = true;
@@ -12,9 +16,6 @@ export function initResearcher() {
   loadAccounts();
 
   document.body.insertAdjacentHTML('beforeend', getTemplate());
-
-  const closeBtn = document.getElementById('rsCloseBtn');
-  if (closeBtn) closeBtn.addEventListener('click', closeResearcher);
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.open) {
@@ -33,6 +34,7 @@ export function openResearcher() {
   if (!panel) return;
   panel.classList.add('open');
   state.open = true;
+  announce();
   renderAccountList();
   restoreTabs().catch(console.error);
 }
@@ -46,6 +48,7 @@ export function closeResearcher() {
   if (panel) {
     panel.classList.remove('open');
     state.open = false;
+    announce();
     saveAccounts();
   }
 }
