@@ -874,6 +874,16 @@ export function closeAllPanels() {
   _destroyAutomationTool();
   _destroyGithubTool();
 }
+const _closeAllBeforeResearcher = _registry.closeAll.bind(_registry);
+_registry.closeAll = function closeAllWithResearcher() {
+  if (document.body.classList.contains('rs-open')) {
+    import('../researcherUI.js')
+      .then((mod) => mod.close())
+      .catch((err) => console.error('[Tools] Researcher close:', err));
+  }
+  return _closeAllBeforeResearcher();
+};
+
 
 export async function handleRepoChange(newRepoPath) {
   if (!_toolsReady) { _pendingRepoPath = newRepoPath; return; }
