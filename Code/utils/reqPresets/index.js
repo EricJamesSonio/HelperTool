@@ -6,7 +6,7 @@ const ENV_REFINEMENTS = require('./refinementsEnv.js');
 
 const REFINEMENTS = Object.assign({}, BASE_REFINEMENTS, NAV_REFINEMENTS, ENV_REFINEMENTS);
 
-const PRESET_VERSION = 21;
+const PRESET_VERSION = 22;
 
 const ALL = [].concat(
     require('./designSystem.js'),
@@ -26,7 +26,8 @@ const ALL = [].concat(
     require('./frontendErrors.js'),
     require('./pageStructure.js'),
     require('./authPage.js'),
-    require('./securityChecklist.js')
+    require('./securityChecklist.js'),
+    require('./testDashboard.js')
 );
 
 const byKey = new Map();

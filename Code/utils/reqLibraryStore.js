@@ -367,7 +367,6 @@ function makeReqLibraryStore({ app }) {
         let changed = needsMigrate;
         if (data.presetVersion < PRESET_VERSION) {
             addPresets(data, false);
-            syncPresetRows(data);
             data.presetVersion = PRESET_VERSION;
             changed = true;
         }
