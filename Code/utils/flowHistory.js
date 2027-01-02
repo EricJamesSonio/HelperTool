@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const fileSeeder = require('./fileSeeder');
+const flowDelete = require('./flowDelete');
 
 const MAX_RECORDS = 40;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -11,6 +12,7 @@ let storePath = null;
 let store = null;
 
 function init(app) {
+    flowDelete.registerIpc();
     if (storePath || !app || typeof app.getPath !== 'function') return;
     storePath = path.join(app.getPath('userData'), 'flow-history.json');
 }
@@ -86,10 +88,14 @@ function fileKind(f) {
 }
 
 async function applyWithHistory(basePath, entries, meta) {
+    const writes = entries.filter((e) => e && e.mode !== 'delete');
+    const deletes = entries.filter((e) => e && e.mode === 'delete' && e.resolved);
+    const deleteRels = new Set(deletes.map((e) => e.resolved));
+
     const rels = [];
     const seen = new Set();
-    for (const e of entries) {
-        if (!e || !e.resolved || seen.has(e.resolved)) continue;
+    for (const e of writes.concat(deletes)) {
+        if (!e.resolved || seen.has(e.resolved)) continue;
         seen.add(e.resolved);
         rels.push(e.resolved);
     }
@@ -97,11 +103,31 @@ async function applyWithHistory(basePath, entries, meta) {
     const before = new Map();
     for (const rel of rels) {
         const abs = safeAbs(basePath, rel);
-        before.set(rel, abs ? readState(abs) : null);
+        if (!abs) {
+            before.set(rel, null);
+        } else {
+            before.set(rel, deleteRels.has(rel) ? flowDelete.readForDelete(abs) : readState(abs));
+        }
     }
 
-    const result = await fileSeeder.seedContent(basePath, entries);
-    if (!result || result.error) return result;
+    let result = { created: [], overwritten: [], patched: [], errors: [] };
+    if (writes.length) {
+        result = await fileSeeder.seedContent(basePath, writes);
+        if (!result || result.error) return result;
+    }
+
+    const errors = (result.errors || []).slice();
+    const writeFailed = errors.some((x) => !/created full file/.test((x && (x.error || x.warning)) || ''));
+    const written = new Set(writes.map((e) => e.resolved));
+    const deleted = [];
+    for (const e of deletes) {
+        let reason = '';
+        if (writeFailed) reason = 'Not deleted because another file in this apply failed.';
+        else if (written.has(e.resolved)) reason = 'Not deleted because the same apply also writes this file.';
+        else reason = flowDelete.removeFile(basePath, e.resolved);
+        if (reason) errors.push({ path: e.resolved, error: reason });
+        else deleted.push(e.resolved);
+    }
 
     const files = [];
     for (const rel of rels) {
@@ -139,7 +165,7 @@ async function applyWithHistory(basePath, entries, meta) {
         save();
     }
 
-    return Object.assign({}, result, { historyId: historyId });
+    return Object.assign({}, result, { errors: errors, deleted: deleted, historyId: historyId });
 }
 
 function list(basePath) {
@@ -183,7 +209,7 @@ function revert(basePath, id, opts) {
     const conflicts = [];
     for (const f of targets) {
         if (f.big) {
-            skipped.push({ path: f.path, reason: 'too large to restore' });
+            skipped.push({ path: f.path, reason: 'too large or binary, no copy kept' });
             continue;
         }
         const abs = safeAbs(basePath, f.path);

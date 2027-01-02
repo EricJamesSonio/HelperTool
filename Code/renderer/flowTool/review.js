@@ -128,6 +128,7 @@ export function diffStats(ops) {
 export function entryKind(e) {
   if (e.applied) return 'applied';
   if (e.failed) return 'problem';
+  if (e.mode === 'delete') return e.exists ? 'delete' : 'missing';
   if (e.invalid) return 'invalid';
   if (e.mode && e.mode !== 'full') return 'patch';
   return e.exists ? 'overwrite' : 'new';
@@ -159,7 +160,7 @@ export function currentCandidate(e) {
 }
 
 export function isActive(e) {
-  if (e.applied || e.skipped) return false;
+  if (e.applied || e.skipped || e.blocked) return false;
   if (e.invalid && !e.allowInvalid) return false;
   return true;
 }
@@ -231,7 +232,8 @@ export async function loadDiff(review, index, api) {
   const e = review.entries[index];
   if (!e || e.diff) return e;
   try {
-    const res = await api.getPatchedPreview(review.basePath, e.resolved, review.entries.map(toWire));
+    const others = review.entries.filter((x) => x.mode !== 'delete').map(toWire);
+    const res = await api.getPatchedPreview(review.basePath, e.resolved, others);
     if (!res || res.error) {
       e.diffError = (res && res.error) || 'No preview available.';
       e.diff = [];
@@ -322,6 +324,7 @@ export async function applyReview(review, api, meta) {
     created: res.created || [],
     overwritten: res.overwritten || [],
     patched: res.patched || [],
+    deleted: res.deleted || [],
     errors: errs,
     failed,
     notices: res.notices || [],

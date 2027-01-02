@@ -17,6 +17,10 @@ import {
 } from './review.js';
 import { isMulti, candidateLabel, currentCandidate } from './review.js';
 import { createCodeViewer } from '../shared/codeViewer.js';
+import { splitDeleteBlocks } from './deleteBlocks.js';
+import { buildDeleteEntries } from './deleteReview.js';
+import { confirmDialog } from '../utils/confirmDialog.js';
+
 
 let viewer = null;
 
@@ -37,6 +41,8 @@ const KIND_LABEL = {
   new: 'new',
   overwrite: 'overwrite',
   patch: 'patch',
+  delete: 'delete',
+  missing: 'not found',
   invalid: 'invalid',
   applied: 'applied',
   problem: 'failed',
@@ -50,9 +56,23 @@ function api() {
   return {
     parse: parseContentBlocks,
     previewContent: (b, e) => fs.previewContent(b, e),
+    previewDelete: (b, r) => fs.flowPreviewDelete(b, r),
     getPatchedPreview: (b, r, e) => fs.getPatchedPreview(b, r, e),
     seedContent: (b, p) => fs.seedContent(b, p),
-    applyContent: (b, p, m) => (fs.flowApply ? fs.flowApply(b, p, m) : fs.seedContent(b, p)),
+    applyContent: async (b, p, m) => {
+      const doomed = p.filter((x) => x.mode === 'delete');
+      if (doomed.length) {
+        const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const entries = (state.review && state.review.entries) || [];
+        const list = doomed.map((x) => {
+          const hit = entries.find((e) => e.mode === 'delete' && e.resolved === x.resolved);
+          return esc(x.resolved) + (hit && !hit.restorable ? ' (cannot be reverted)' : '');
+        }).join('<br>');
+        const ok = await confirmDialog('Delete <strong>' + doomed.length + '</strong> file(s)?<br><br>' + list);
+        if (!ok) return { error: 'Apply cancelled. Nothing was changed.' };
+      }
+      return fs.flowApply(b, p, m);
+    },
   };
 }
 
@@ -178,11 +198,11 @@ function renderChips() {
   els.chips.textContent = '';
   if (!state.review) return;
   const c = summarize(state.review);
-  const order = ['new', 'overwrite', 'patch', 'problem', 'invalid', 'applied', 'skip', 'multi'];
+  const order = ['new', 'overwrite', 'patch', 'delete', 'problem', 'invalid', 'applied', 'skip', 'multi'];
   for (const k of order) {
     if (!c[k]) continue;
     const chip = makeEl('span', 'ft-chip', c[k] + ' ' + (KIND_LABEL[k] || k));
-    chip.dataset.kind = k;
+    chip.dataset.kind = k === 'delete' ? 'problem' : k;
     els.chips.appendChild(chip);
   }
 }
@@ -205,7 +225,7 @@ function renderFiles() {
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = isActive(e) || e.applied;
-    box.disabled = e.applied;
+    box.disabled = e.applied || !!e.blocked;
     box.title = e.invalid ? 'Invalid syntax. It is selected anyway; untick to skip it.' : 'Include in Apply';
     box.addEventListener('click', (ev) => ev.stopPropagation());
     box.addEventListener('change', () => {
@@ -230,7 +250,7 @@ function renderFiles() {
     }
     const kind = entryKind(e);
     const chip = makeEl('span', 'ft-chip', KIND_LABEL[kind] || kind);
-    chip.dataset.kind = kind;
+    chip.dataset.kind = kind === 'delete' || kind === 'missing' ? 'problem' : kind;
     row.appendChild(box);
     row.appendChild(main);
     row.appendChild(chip);
@@ -265,7 +285,7 @@ function renderDetail() {
   head.appendChild(makeEl('div', 'ft-detail-path', e.resolved));
   const kind = entryKind(e);
   const chip = makeEl('span', 'ft-chip', KIND_LABEL[kind] || kind);
-  chip.dataset.kind = kind;
+  chip.dataset.kind = kind === 'delete' || kind === 'missing' ? 'problem' : kind;
   head.appendChild(chip);
   if (e.stats) head.appendChild(makeEl('span', 'ft-note', '+' + e.stats.add + ' / -' + e.stats.del));
   els.detail.appendChild(head);
@@ -327,10 +347,13 @@ function renderDetail() {
   const host = makeEl('div', 'cv-boxed');
   els.detail.appendChild(host);
   viewer = createCodeViewer(host);
+  const removing = e.mode === 'delete';
   if (state.view === 'full') {
-    viewer.showCode(e.final == null ? e.content : e.final, { name: e.resolved });
+    const full = removing ? e.original : e.final;
+    viewer.showCode(full == null ? e.content : full, { name: e.resolved });
   } else {
-    viewer.showDiff(collapseDiff(e.diff), { name: e.resolved, empty: 'No changes. The file already matches.' });
+    const empty = removing ? 'No text preview for this delete.' : 'No changes. The file already matches.';
+    viewer.showDiff(collapseDiff(e.diff), { name: e.resolved, empty });
   }
 }
 
@@ -359,18 +382,24 @@ function renderAll() {
   }
 }
 
-async function openReview(seederText) {
+async function openReview(seederText, deletes = []) {
   clearReview();
-  if (!seederText) return;
+  const split = splitDeleteBlocks(seederText || '');
+  const paths = Array.from(new Set(deletes.concat(split.deletes)));
+  if (!seederText && !paths.length) return;
   const base = appState.selectedRepoPath;
   if (!base) {
     setBanner('error', 'No repository selected.');
     return;
   }
   setBanner('info', 'Running the dry run...');
-  let review;
+  let review = { basePath: base, entries: [], error: '' };
   try {
-    review = await buildReview(base, seederText, api());
+    if (split.hasBlocks || !paths.length) review = await buildReview(base, split.rest, api());
+    if (!review.error && paths.length) {
+      const removals = await buildDeleteEntries(base, paths, api().previewDelete);
+      review.entries = review.entries.concat(removals);
+    }
   } catch (err) {
     setBanner('error', 'Dry run failed: ' + ((err && err.message) || err));
     return;
@@ -393,7 +422,7 @@ function describeApply(res) {
   const lines = [];
   lines.push({
     tone: failed.length ? 'warn' : 'ok',
-    text: 'Applied ' + ok + ' of ' + res.count + ' file(s): ' + res.created.length + ' created, ' + res.overwritten.length + ' overwritten, ' + res.patched.length + ' patched.',
+    text: 'Applied ' + ok + ' of ' + res.count + ' file(s): ' + res.created.length + ' created, ' + res.overwritten.length + ' overwritten, ' + res.patched.length + ' patched, ' + res.deleted.length + ' deleted.',
   });
   for (const f of failed) {
     lines.push({ tone: 'error', text: 'FAILED ' + f.path + ' - ' + f.reason });
@@ -457,15 +486,31 @@ async function run(text) {
   clearReview();
   renderSteps([]);
   let result;
+  let deletes = [];
+  let rejected = [];
   try {
-    const processed = processText(appState.selectedRepoPath || '', text);
-    result = await handleReply(text, {
-      parsed: processed.parsed,
-      onStep: (steps) => {
-        if (runId === state.runId) renderSteps(steps);
-      },
-      isCancelled: () => runId !== state.runId,
-    });
+    const split = splitDeleteBlocks(text);
+    const processed = processText(appState.selectedRepoPath || '', split.rest);
+    if (processed.kind === 'file_changes') {
+      deletes = split.deletes;
+      rejected = split.rejected;
+    }
+    if ((deletes.length || rejected.length) && !split.hasBlocks) {
+      result = {
+        status: deletes.length ? 'ready' : 'warning',
+        title: deletes.length ? 'Delete request' : 'Delete blocks rejected',
+        lines: deletes.map((p) => ({ tone: 'warn', text: 'Delete requested: ' + p })),
+        replyText: '',
+      };
+    } else {
+      result = await handleReply(split.rest, {
+        parsed: processed.parsed,
+        onStep: (steps) => {
+          if (runId === state.runId) renderSteps(steps);
+        },
+        isCancelled: () => runId !== state.runId,
+      });
+    }
   } catch (err) {
     result = {
       status: 'error',
@@ -484,8 +529,9 @@ async function run(text) {
   }
   setBadge(result.status);
   renderResult(result);
+  for (const p of rejected) addLine('error', 'Ignored delete block with content: ' + p);
   updateRound();
-  if (result.seederText) await openReview(result.seederText);
+  if (result.seederText || deletes.length) await openReview(result.seederText, deletes);
   if (runId !== state.runId) return;
   if (result.replyText) {
     showReply(result.replyText, result.title);

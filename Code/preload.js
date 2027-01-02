@@ -202,6 +202,9 @@ const fileseederBridge = {
         flowApply: (basePath, entries, meta) =>
             ipcRenderer.invoke('fileseeder:applyContent', basePath, entries, meta),
 
+        flowPreviewDelete: (basePath, relPaths) =>
+            ipcRenderer.invoke('flow:previewDelete', basePath, relPaths),
+
         flowHistoryList: (basePath) =>
             ipcRenderer.invoke('flow:historyList', basePath),
 
