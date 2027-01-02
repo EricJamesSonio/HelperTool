@@ -512,6 +512,27 @@
   background: rgba(204,139,84,0.15);
   color: #cc8b54;
 }
+.rs-type-deepseek {
+  background: rgba(77,107,254,0.15);
+  color: #4d6bfe;
+}
+
+.rs-add-picker-card[data-id="deepseek"] {
+  background: rgba(77,107,254,0.12);
+  color: #4d6bfe;
+  border-color: rgba(77,107,254,0.35);
+}
+
+.rs-add-picker-card[data-id="deepseek"]:hover {
+  background: rgba(77,107,254,0.2);
+  border-color: #4d6bfe;
+  color: #4d6bfe;
+}
+
+.rs-add-picker-card[data-id="deepseek"] svg {
+  stroke: #4d6bfe;
+}
+
 
 .rs-account-delete-btn {
   width: 24px;

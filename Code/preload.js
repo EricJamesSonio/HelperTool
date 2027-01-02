@@ -755,6 +755,7 @@ const researcherBridge = {
   hideBrowserView: () => ipcRenderer.invoke('researcher:hideBrowserView'),
   showBrowserView: () => ipcRenderer.invoke('researcher:showBrowserView'),
   tabs: (payload) => ipcRenderer.invoke('researcher:tabs', payload),
+  instances: () => ipcRenderer.invoke('researcher:instances'),
   onTabs: (callback) => {
     ipcRenderer.removeAllListeners('researcher:tabsChanged');
     ipcRenderer.on('researcher:tabsChanged', (_event, data) => callback(data));

@@ -360,6 +360,8 @@ function register(deps) {
     return snapshot();
   });
 
+  ipcMain.handle('researcher:instances', () => require('../utils/localResearcherClient').get('/instances'));
+
   ipcMain.handle('researcher:resizeBrowserView', (_e, { layout } = {}) => {
     if (layout) _layout = { ..._layout, ...layout };
     applyBounds();
@@ -393,3 +395,16 @@ function cleanup() {
 }
 
 module.exports = { register, cleanup, listAccounts, openJobTab, getJobContents, releaseJobTab };
+function listInstances() {
+  const names = accountNames();
+  return _tabs.map((tab) => ({
+    id: tab.id,
+    accountId: tab.accountId,
+    accountName: names[tab.accountId] || 'Not saved',
+    title: tab.title,
+    sleeping: !tab.view,
+    supported: isClaudeUrl(tab.url),
+  }));
+}
+
+module.exports.listInstances = listInstances;

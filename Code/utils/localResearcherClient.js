@@ -2,6 +2,7 @@
 
 const bridgeToken = require('./bridge-token');
 const page = require('./claudePage');
+const ticketStore = require('./ticketStore');
 
 const NEW_CHAT_URL = 'https://claude.ai/new';
 const jobs = new Map();
@@ -20,6 +21,11 @@ function runningOn(accountId, exceptId) {
   return [...jobs.values()].some((job) => job.running && job.accountId === accountId && job.id !== exceptId);
 }
 
+function release(job) {
+  const shared = [...jobs.values()].some((other) => other !== job && other.running && other.tabId === job.tabId);
+  if (!shared) tabs().releaseJobTab(job.tabId);
+}
+
 async function emit(job, event) {
   const port = bridgeToken.getPort('helper');
   const res = await fetch('http://127.0.0.1:' + port + '/event', {
@@ -32,6 +38,12 @@ async function emit(job, event) {
 
 const emitState = (job, state, note) => emit(job, { kind: 'state', state, note, round: job.round });
 
+async function assertTabIsFree(wc) {
+  const current = await page.snapshot(wc);
+  if (current.busy) throw new Error('tab_busy: the AI is still replying in that tab');
+  if (current.draft) throw new Error('tab_has_draft: clear the unsent text in that tab and send the ticket again');
+}
+
 async function runTurn(job, text, turn) {
   const stopped = () => job.closed || job.turn !== turn;
   try {
@@ -41,6 +53,7 @@ async function runTurn(job, text, turn) {
     await page.waitForComposer(wc);
     if (stopped()) return;
     if (text !== null) {
+      if (job.existingTab && turn === 1) await assertTabIsFree(wc);
       job.lastText = (await page.snapshot(wc)).text;
       await emitState(job, 'prompting', 'typing into the AI chat');
       await page.send(wc, text);
@@ -55,7 +68,7 @@ async function runTurn(job, text, turn) {
   } catch (err) {
     if (stopped()) return;
     job.running = false;
-    tabs().releaseJobTab(job.tabId);
+    release(job);
     await emit(job, { kind: 'failed', reason: err.message, note: err.message })
       .catch((failure) => console.error('[LocalResearcher] could not report failure:', failure.message));
   }
@@ -70,11 +83,12 @@ function startTurn(job, text) {
   });
 }
 
-function addJob(id, accountId, url) {
+function trackJob(id, accountId, tabId, existingTab) {
   const job = {
     id,
     accountId,
-    tabId: tabs().openJobTab(accountId, url),
+    tabId,
+    existingTab,
     round: 0,
     turn: 0,
     lastText: '',
@@ -85,8 +99,26 @@ function addJob(id, accountId, url) {
   return job;
 }
 
+function addJob(id, accountId, url) {
+  return trackJob(id, accountId, tabs().openJobTab(accountId, url), false);
+}
+
+function sendToTab(body, tabId) {
+  const instance = tabs().listInstances().find((item) => item.id === tabId);
+  if (!instance) return { ok: false, reason: 'tab_missing' };
+  if (!instance.supported) return { ok: false, reason: 'service_mismatch' };
+  if (runningOn(instance.accountId, body.ticketId)) return { ok: false, reason: 'account_busy' };
+  const wc = tabs().getJobContents(tabId);
+  if (!wc) return { ok: false, reason: 'tab_missing' };
+  wc.setBackgroundThrottling(false);
+  startTurn(trackJob(body.ticketId, instance.accountId, tabId, true), body.prompt);
+  return { ok: true };
+}
+
 function createJob(body) {
   if (Array.isArray(body.images) && body.images.length) return { ok: false, reason: 'images_not_supported_yet' };
+  const ticket = ticketStore.get(body.ticketId);
+  if (ticket && ticket.tabId) return sendToTab(body, ticket.tabId);
   const account = tabs().listAccounts().find((item) => item.tabId === body.accountId);
   if (!account) return { ok: false, reason: 'tab_missing' };
   if (runningOn(body.accountId, body.ticketId)) return { ok: false, reason: 'account_busy' };
@@ -114,7 +146,7 @@ function nextStep(job, body) {
   if (body.mode === 'stop' || body.mode === 'hold_for_review') {
     job.closed = body.mode === 'stop';
     job.running = false;
-    tabs().releaseJobTab(job.tabId);
+    release(job);
     return { ok: true };
   }
   if (body.mode === 'continue_waiting') {
@@ -134,7 +166,7 @@ function nextStep(job, body) {
 function cancelJob(job) {
   job.closed = true;
   job.running = false;
-  tabs().releaseJobTab(job.tabId);
+  release(job);
   setImmediate(() => {
     emit(job, { kind: 'cancelled', note: 'cancelled by user' })
       .catch((err) => console.error('[LocalResearcher] cancel event failed:', err.message));
@@ -148,6 +180,11 @@ async function get(pathname) {
   if (route === '/accounts') {
     return tabs().listAccounts().map((account) => (
       runningOn(account.tabId) ? Object.assign({}, account, { state: 'busy' }) : account
+    ));
+  }
+  if (route === '/instances') {
+    return tabs().listInstances().map((instance) => (
+      Object.assign({}, instance, { busy: runningOn(instance.accountId) })
     ));
   }
   const match = /^\/jobs\/([^/]+)(\/events)?$/.exec(route);

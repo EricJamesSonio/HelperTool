@@ -2,7 +2,7 @@ import { state } from '../state.js';
 import { getServiceType, getServiceTypes } from '../template.js';
 import { mountSidebar, toggleSidebar } from './sidebar.js';
 
-const COLORS = { chatgpt: '#19c37d', claude: '#cc8b54' };
+const COLORS = { chatgpt: '#19c37d', claude: '#cc8b54', deepseek: '#4d6bfe' };
 const types = new Map();
 
 let _bar = null;
@@ -30,9 +30,15 @@ export function rememberType(accountId, type) {
   types.set(accountId, type);
 }
 
+function typeFromUrl(url) {
+  if (url.includes('claude.ai')) return 'claude';
+  if (url.includes('deepseek.com')) return 'deepseek';
+  return 'chatgpt';
+}
+
 export function describe(accountId, url = '') {
   const saved = state.accounts.find((a) => a.id === accountId);
-  const type = saved?.type || types.get(accountId) || (url.includes('claude.ai') ? 'claude' : 'chatgpt');
+  const type = saved?.type || types.get(accountId) || typeFromUrl(url);
   const service = getServiceType(type);
   return {
     id: accountId,

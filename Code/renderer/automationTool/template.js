@@ -16,6 +16,11 @@ export function newTicketFormTemplate() {
         <span class="atk-muted" data-images-note></span>
         <div data-images-list style="display:flex;flex-direction:column;gap:8px"></div>
       </div>
+      <label class="atk-field">
+        <span class="atk-label">Send to</span>
+        <select name="target"></select>
+        <span class="atk-muted" data-target-note></span>
+      </label>
       <div class="atk-grid">
         <label class="atk-field">
           <span class="atk-label">Repository</span>

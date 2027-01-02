@@ -132,6 +132,7 @@ function create(input = {}) {
     images,
     skill: input.skill || '',
     accountId: input.accountId,
+    tabId: String(input.tabId || ''),
     serviceId: input.serviceId || '',
     passive: input.passive === true,
     state: 'draft',

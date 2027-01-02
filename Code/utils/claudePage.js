@@ -41,11 +41,13 @@ function pageSnapshot(sel) {
   const messages = document.querySelectorAll(sel.message);
   const last = messages[messages.length - 1];
   const body = last ? last.querySelector(sel.body) || last : null;
+  const composer = document.querySelector(sel.composer);
   return {
     count: messages.length,
     text: body ? serialize(body).trim() : '',
     busy: !!document.querySelector(sel.stop) || (!!last && last.getAttribute('data-is-streaming') === 'true'),
-    ready: !!document.querySelector(sel.composer),
+    ready: !!composer,
+    draft: !!composer && !!composer.innerText.trim(),
     loggedOut: location.pathname.indexOf('/login') === 0,
   };
 }

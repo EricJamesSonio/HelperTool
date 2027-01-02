@@ -1,6 +1,7 @@
 const serviceTypes = [
   { id: 'chatgpt', name: 'ChatGPT', url: 'https://chat.openai.com', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>' },
   { id: 'claude', name: 'Claude', url: 'https://claude.ai', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>' },
+  { id: 'deepseek', name: 'DeepSeek', url: 'https://chat.deepseek.com', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/><path d="M8 11h6"/></svg>' },
 ];
 
 export function getServiceTypes() { return serviceTypes; }

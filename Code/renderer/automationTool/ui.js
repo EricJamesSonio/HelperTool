@@ -25,6 +25,8 @@ import { openModal } from '../utils/uiModal.js';
 import { newTicketFormTemplate } from './template.js';
 import { onTicketEvent, setCount as setReviewCount } from './badge.js';
 import { openPromptStation } from './promptStation.js';
+import { mountTargetPicker, readTarget } from './targetPicker.js';
+
 
 let newTicketModal = null;
 
@@ -249,10 +251,11 @@ function wireImageInputs(scope, bag = pendingImages) {
 async function submitNewTicket({ el }) {
   const prompt = el.querySelector('[name="prompt"]').value.trim();
   const repoPath = el.querySelector('[name="repo"]').value;
-  const accountId = el.querySelector('[name="account"]').value;
-  const account = state.accounts.find((item) => item.tabId === accountId);
+  const tab = readTarget(el);
+  const accountId = tab ? tab.accountId : el.querySelector('[name="account"]').value;
+  const account = tab ? { serviceId: 'claude' } : state.accounts.find((item) => item.tabId === accountId);
   if (!prompt || !repoPath || !account) {
-    throw new Error('Choose a repository, an available account, and enter a prompt.');
+    throw new Error('Choose a repository, an available account or tab, and enter a prompt.');
   }
   const result = await api().create({
     repoPath,
@@ -260,6 +263,7 @@ async function submitNewTicket({ el }) {
 
     prompt,
     accountId,
+    tabId: tab ? tab.id : '',
     serviceId: account.serviceId,
     images: pendingImages.map((image) => ({
       name: image.name,
@@ -296,6 +300,7 @@ function openNewTicketModal() {
       modal.el.style.zIndex = '10001';
       fillNewTicketSelects(modal.el);
       wireImageInputs(modal.el);
+      mountTargetPicker(modal.el);
     },
     onSubmit: submitNewTicket,
   });
