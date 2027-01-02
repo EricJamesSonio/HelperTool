@@ -1,0 +1,9 @@
+Mode: packaged
+Tools opened: 21
+Skipped (disabled): apiTool, symbolIndex, canvas, loc, team-activity, blueprint, kit, motherbox, docker, env, gmail, github, automation, codebaseChat, chat, graphify
+FAILURES (0)
+WARNINGS (2)
+No handler: dbInspector:decrypt
+No handler: ide:search
+APP: PASS
+UNIT TESTS: FAIL (see the output above)
