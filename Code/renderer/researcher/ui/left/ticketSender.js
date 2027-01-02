@@ -45,20 +45,33 @@ async function currentTab() {
   const instances = await window.electronAPI.researcher.instances();
   const tab = instances.find((item) => item.id === snapshot.activeId) || null;
   let problem = '';
-  if (!tab) problem = 'Open a tab first.';
-  else if (!tab.supported) problem = 'Tickets work on Claude tabs only.';
-  else if (tab.busy) problem = 'This tab is busy with another reply or ticket.';
-  return { tab, problem };
+  let status = 'Ready';
+  if (!tab) {
+    problem = 'Open a tab first.';
+    status = 'No tab';
+  } else if (!tab.supported) {
+    problem = 'Tickets work on Claude tabs only.';
+    status = 'Unavailable';
+  } else if (tab.busy) {
+    problem = 'This tab is busy with another reply or ticket.';
+    status = 'Busy';
+  }
+  return { tab, problem, status };
 }
 
 async function refreshTarget() {
   const run = ++targetRun;
   try {
-    const { tab, problem } = await currentTab();
+    const { tab, problem, status } = await currentTab();
     if (run !== targetRun) return;
-    els.targetName.textContent = tab ? tab.accountName : 'No tab open';
-    els.targetTitle.textContent = tab ? tab.title : '';
+    const name = tab ? tab.accountName : 'No tab open';
+    const title = tab ? tab.title.replace(/\s*-\s*Claude$/, '') : '';
+    els.avatar.textContent = tab ? name.charAt(0).toUpperCase() : '?';
+    els.targetName.textContent = name;
+    els.targetTitle.textContent = title;
+    els.targetStatus.textContent = status;
     els.targetProblem.textContent = problem;
+    els.target.title = title ? name + '\n' + title : name;
     els.target.dataset.ready = String(!problem);
     els.send.disabled = sending || !!problem;
   } catch (err) {
@@ -153,8 +166,10 @@ export function initTicketSender() {
     open: button('Tickets (0)', () => openTicketModal(listed(), selectTicket), 'secondary'),
     compose: node('div', 'rs-compose'),
     target: node('div', 'rs-target'),
+    avatar: node('span', 'rs-target-avatar', '?'),
     targetName: node('span', 'rs-target-name'),
     targetTitle: node('span', 'rs-target-title'),
+    targetStatus: node('span', 'rs-target-status'),
     targetProblem: node('span', 'rs-target-problem'),
     repo: node('select', 'rs-tickets-repo'),
     send: button('Send ticket', sendTicket, 'primary'),
@@ -166,7 +181,9 @@ export function initTicketSender() {
     refreshTarget();
   }, scheduleSync);
 
-  els.target.append(node('span', 'rs-target-label', 'Sends to'), els.targetName, els.targetTitle, els.targetProblem);
+  const info = node('div', 'rs-target-info');
+  info.append(els.targetName, els.targetTitle);
+  els.target.append(els.avatar, info, els.targetStatus, els.targetProblem);
   const row = node('div', 'rs-tickets-row');
   row.append(els.repo, els.send);
   textarea.before(els.open, els.compose, view.root);

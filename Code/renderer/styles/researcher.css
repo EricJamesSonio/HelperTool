@@ -1029,3 +1029,11 @@ body.rs-open #atkProgress { display: none !important; }
 .rs-flow-link[data-status="failed"], .rs-flow-link[data-status="cancelled"] { background: var(--rs-red); }
 .rs-step-body { flex: 1; min-height: 0; overflow-y: auto; }
 .rs-step-body > p { margin-bottom: 10px; }
+/* Account header for the current tab */
+.rs-target { --state: var(--rs-green); flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--rs-border); border-radius: 10px; background: rgba(255,255,255,0.03); }
+.rs-target[data-ready="false"] { --state: var(--rs-red); border-color: var(--rs-border); }
+.rs-target-avatar { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: #cc8b54; color: #000; font-size: 0.9rem; font-weight: 800; }
+.rs-target-info { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.rs-target-status { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; color: var(--state); font-size: 0.7rem; font-weight: 700; }
+.rs-target-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--state); }
+.rs-target-problem { flex-basis: 100%; }
