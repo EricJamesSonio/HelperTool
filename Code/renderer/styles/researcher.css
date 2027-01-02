@@ -1037,3 +1037,8 @@ body.rs-open #atkProgress { display: none !important; }
 .rs-target-status { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; color: var(--state); font-size: 0.7rem; font-weight: 700; }
 .rs-target-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--state); }
 .rs-target-problem { flex-basis: 100%; }
+/* Follow-up or question switch */
+.rs-mode { display: flex; gap: 4px; }
+.rs-mode .rs-btn { flex: 1; justify-content: center; padding: 4px 8px; font-size: 0.74rem; }
+.rs-mode .rs-btn[aria-pressed="true"] { border-color: var(--rs-blue); background: rgba(96,165,250,0.15); color: var(--rs-blue); }
+.rs-answer { flex-shrink: 0; max-height: 180px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--rs-blue); border-radius: 8px; color: var(--rs-text); font-size: 0.76rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

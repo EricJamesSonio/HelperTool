@@ -763,6 +763,7 @@ const researcherBridge = {
   readClipboard: async () => JSON.parse(await ipcRenderer.invoke('researcherAssist:readClipboard')),
   writeClipboard: async (text) => JSON.parse(await ipcRenderer.invoke('researcherAssist:writeClipboard', text)),
   tempFile: async (name) => JSON.parse(await ipcRenderer.invoke('researcherAssist:tempFile', name)),
+  askQuestion: async (ticketId, text, images) => JSON.parse(await ipcRenderer.invoke('researcherAssist:askQuestion', { ticketId, text, images })),
 };
 
 const projectInspectorBridge = {

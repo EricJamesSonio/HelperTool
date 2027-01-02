@@ -113,6 +113,31 @@ function createLocalClient(deps = {}) {
     });
   }
 
+  async function askJob(job, body) {
+    if (job.running || tabBusy(job.tabId, job.id)) return { ok: false, reason: 'tab_busy' };
+    job.closed = false;
+    job.running = true;
+    job.asking = true;
+    try {
+      const wc = tabs().getJobContents(job.tabId);
+      if (!wc) throw new Error('tab_missing');
+      await page.waitForComposer(wc);
+      await assertTabIsFree(job, wc);
+      const before = (await page.snapshot(wc)).text;
+      await page.send(wc, String(body.text || ''), imagesOf(body));
+      const reply = await page.waitForReply(wc, before, () => job.closed);
+      if (reply === null) return { ok: false, reason: 'question_cancelled' };
+      job.lastText = reply;
+      return { ok: true, answer: reply };
+    } catch (err) {
+      return { ok: false, reason: err.message };
+    } finally {
+      job.running = false;
+      job.asking = false;
+      release(job);
+    }
+  }
+
   function trackJob(id, accountId, tabId, existingTab) {
     const job = {
       id,
@@ -124,6 +149,7 @@ function createLocalClient(deps = {}) {
       turn: 0,
       lastText: '',
       running: false,
+      asking: false,
       closed: false,
     };
     jobs.set(id, job);
@@ -156,6 +182,7 @@ function createLocalClient(deps = {}) {
   function resumeJob(id, body) {
     const url = body.conversationUrl;
     const previous = jobs.get(id);
+    if (previous && previous.asking) return { ok: false, reason: 'question_pending' };
     const ticket = store.get(id);
     const ownId = (previous && previous.tabId) || (ticket && ticket.tabId) || '';
     const instances = tabs().listInstances().filter((item) => item.accountId === body.accountId);
@@ -233,12 +260,13 @@ function createLocalClient(deps = {}) {
   async function post(pathname, body = {}) {
     const route = String(pathname);
     if (route === '/jobs') return createJob(body);
-    const match = /^\/jobs\/([^/]+)\/(next|resume|retry-prompt|cancel)$/.exec(route);
+    const match = /^\/jobs\/([^/]+)\/(next|resume|retry-prompt|cancel|question)$/.exec(route);
     if (!match) throw httpError(404, 'not_found');
     const id = decodeURIComponent(match[1]);
     if (match[2] === 'resume') return resumeJob(id, body);
     const job = jobs.get(id);
     if (!job) throw httpError(404, 'job_missing');
+    if (match[2] === 'question') return askJob(job, body);
     if (match[2] === 'cancel') return cancelJob(job);
     if (match[2] === 'retry-prompt') {
       if (tabBusy(job.tabId, id)) return { ok: false, reason: 'tab_busy' };
