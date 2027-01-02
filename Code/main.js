@@ -13,7 +13,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, shell, screen, Notification } =
 const path = require('path');
 
 app.setName('ES Code');
-if (process.platform === 'win32') app.setAppUserModelId('com.eric.helpertool');
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.eric.helpertool' : 'com.eric.helpertool.dev');
 app.setPath('userData', path.join(app.getPath('appData'), 'helper-tool'));
 
 // -- IPC timing wrapper (Phase 0 instrumentation) --
