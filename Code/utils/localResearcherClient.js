@@ -20,6 +20,8 @@ function chatPath(url) {
   }
 }
 
+const imagesOf = (body) => (Array.isArray(body.images) ? body.images : []);
+
 async function postToHelper(event) {
   const bridgeToken = require('./bridge-token');
   const port = bridgeToken.getPort('helper');
@@ -66,7 +68,7 @@ function createLocalClient(deps = {}) {
     if (current.draft) throw new Error('tab_has_draft: clear the unsent text in that tab and send the ticket again');
   }
 
-  async function runTurn(job, text, turn, checkTab) {
+  async function runTurn(job, text, turn, { images, checkTab }) {
     const stopped = () => job.closed || job.turn !== turn;
     try {
       const wc = tabs().getJobContents(job.tabId);
@@ -78,8 +80,9 @@ function createLocalClient(deps = {}) {
         if (job.existingTab && checkTab) await assertTabIsFree(job, wc);
         job.lastText = (await page.snapshot(wc)).text;
         if (stopped()) return;
-        await emitState(job, 'prompting', 'typing into the AI chat');
-        await page.send(wc, text);
+        if (images.length) await emitState(job, 'uploading_images', 'attaching ' + images.length + ' image(s)');
+        else await emitState(job, 'prompting', 'typing into the AI chat');
+        await page.send(wc, text, images);
       }
       await emitState(job, 'llm_working', 'waiting for the AI reply');
       const reply = await page.waitForReply(wc, job.lastText, stopped);
@@ -99,13 +102,14 @@ function createLocalClient(deps = {}) {
     }
   }
 
-  function startTurn(job, text, checkTab = true) {
+  function startTurn(job, text, { images = [], checkTab = true } = {}) {
     job.closed = false;
     job.running = true;
     job.turn += 1;
     const turn = job.turn;
     setImmediate(() => {
-      runTurn(job, text, turn, checkTab).catch((err) => console.error('[LocalResearcher] turn failed:', err.message));
+      runTurn(job, text, turn, { images, checkTab })
+        .catch((err) => console.error('[LocalResearcher] turn failed:', err.message));
     });
   }
 
@@ -136,17 +140,18 @@ function createLocalClient(deps = {}) {
     if (!instance.supported) return { ok: false, reason: 'service_mismatch' };
     if (tabBusy(tabId, body.ticketId)) return { ok: false, reason: 'tab_busy' };
     if (!tabs().getJobContents(tabId)) return { ok: false, reason: 'tab_missing' };
-    startTurn(trackJob(body.ticketId, instance.accountId, tabId, true), body.prompt);
+    const job = trackJob(body.ticketId, instance.accountId, tabId, true);
+    startTurn(job, body.prompt, { images: imagesOf(body) });
     return { ok: true };
   }
 
   function createJob(body) {
-    if (Array.isArray(body.images) && body.images.length) return { ok: false, reason: 'images_not_supported_yet' };
     const ticket = store.get(body.ticketId);
     if (ticket && ticket.tabId) return sendToTab(body, ticket.tabId);
     const account = tabs().listAccounts().find((item) => item.tabId === body.accountId);
     if (!account) return { ok: false, reason: 'tab_missing' };
-    startTurn(addJob(body.ticketId, body.accountId, NEW_CHAT_URL), body.prompt);
+    const job = addJob(body.ticketId, body.accountId, NEW_CHAT_URL);
+    startTurn(job, body.prompt, { images: imagesOf(body) });
     return { ok: true };
   }
 
@@ -188,7 +193,7 @@ function createLocalClient(deps = {}) {
     }
     if (body.mode === 'send_tree') text = String(body.tree || '');
     if (!text) return { ok: false, reason: 'nothing_to_send' };
-    startTurn(job, text);
+    startTurn(job, text, { images: imagesOf(body) });
     return { ok: true };
   }
 
@@ -231,7 +236,7 @@ function createLocalClient(deps = {}) {
     if (match[2] === 'cancel') return cancelJob(job);
     if (match[2] === 'retry-prompt') {
       if (tabBusy(job.tabId, id)) return { ok: false, reason: 'tab_busy' };
-      startTurn(job, String(body.prompt || ''), false);
+      startTurn(job, String(body.prompt || ''), { checkTab: false });
       return { ok: true };
     }
     return nextStep(job, body);

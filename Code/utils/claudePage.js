@@ -12,6 +12,10 @@ const COMPOSER_TIMEOUT_MS = 45000;
 const REPLY_TIMEOUT_MS = 15 * 60 * 1000;
 const POLL_MS = 1000;
 const STABLE_POLLS = 4;
+const ATTACH_POLL_MS = 500;
+const ATTACH_POLLS = 60;
+const SEND_POLLS = 20;
+const SEND_POLLS_WITH_IMAGES = 120;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -62,6 +66,25 @@ function pagePaste(arg) {
   return true;
 }
 
+function pagePasteImages(arg) {
+  const box = document.querySelector(arg.sel.composer);
+  if (!box) return false;
+  box.focus();
+  const data = new DataTransfer();
+  for (const image of arg.images) {
+    const bytes = Uint8Array.from(atob(image.dataBase64), (char) => char.charCodeAt(0));
+    data.items.add(new File([bytes], image.name, { type: image.mimeType }));
+  }
+  box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  return true;
+}
+
+function pageAttachmentCount(sel) {
+  let node = document.querySelector(sel.composer);
+  while (node && !node.querySelector(sel.send)) node = node.parentElement;
+  return node ? node.querySelectorAll('img').length : -1;
+}
+
 function pageClickSend(sel) {
   const button = document.querySelector(sel.send);
   if (!button || button.disabled) return false;
@@ -89,11 +112,31 @@ async function waitForComposer(wc) {
   throw new Error('prompt_failed: no_input');
 }
 
-async function send(wc, text) {
+async function waitForAttachments(wc, expected) {
+  for (let attempt = 0; attempt < ATTACH_POLLS; attempt += 1) {
+    const count = await run(wc, pageAttachmentCount, SELECTORS);
+    if (count >= 0 && count >= expected) return;
+    await delay(ATTACH_POLL_MS);
+  }
+  throw new Error('image_upload_failed: the images did not appear in the message box');
+}
+
+async function attachImages(wc, images) {
+  await delay(ATTACH_POLL_MS);
+  const before = await run(wc, pageAttachmentCount, SELECTORS);
+  if (before < 0) throw new Error('image_upload_failed: send button not found');
+  const pasted = await run(wc, pagePasteImages, { sel: SELECTORS, images });
+  if (!pasted) throw new Error('image_upload_failed: no_input');
+  await waitForAttachments(wc, before + images.length);
+}
+
+async function send(wc, text, images = []) {
   const pasted = await run(wc, pagePaste, { sel: SELECTORS, text });
   if (!pasted) throw new Error('prompt_failed: no_input');
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    await delay(500);
+  if (images.length) await attachImages(wc, images);
+  const attempts = images.length ? SEND_POLLS_WITH_IMAGES : SEND_POLLS;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    await delay(ATTACH_POLL_MS);
     if (await run(wc, pageClickSend, SELECTORS)) return;
   }
   throw new Error('prompt_failed: send_not_ready');
