@@ -11,12 +11,32 @@ function normalizeRel(rel) {
     return String(rel || '').replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/^\/+/, '');
 }
 
+function cleanName(name) {
+    return String(name).replace(/[. ]+$/, '').toLowerCase();
+}
+
+function isProtected(parts) {
+    if (parts.some((p) => cleanName(p) === '.git')) return true;
+    const name = cleanName(parts[parts.length - 1] || '');
+    if (name === 'credentials.json' || name === 'gmail-store.json') return true;
+    if (/\.(pem|key)$/.test(name)) return true;
+    return /^\.env($|\.)/.test(name) && !/\.(example|sample|template)$/.test(name);
+}
+
 function safeFile(basePath, rel) {
     const root = path.resolve(basePath);
     const abs = path.resolve(root, normalizeRel(rel));
     if (!abs.startsWith(root + path.sep)) return null;
-    const parts = path.relative(root, abs).split(path.sep);
-    if (parts.some((p) => p.toLowerCase() === '.git')) return null;
+    if (isProtected(path.relative(root, abs).split(path.sep))) return null;
+    if (!fs.existsSync(abs)) return abs;
+    try {
+        const realRoot = fs.realpathSync(root);
+        const realAbs = path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs));
+        if (!realAbs.startsWith(realRoot + path.sep)) return null;
+        if (isProtected(path.relative(realRoot, realAbs).split(path.sep))) return null;
+    } catch (_) {
+        return null;
+    }
     return abs;
 }
 
@@ -47,7 +67,8 @@ function findBySuffix(basePath, rel) {
     const matches = [];
     const queue = [''];
     let scanned = 0;
-    while (queue.length && scanned < MAX_SCAN) {
+    while (queue.length) {
+        if (scanned >= MAX_SCAN) return [];
         const dir = queue.shift();
         let items = [];
         try {
@@ -70,19 +91,26 @@ function findBySuffix(basePath, rel) {
 
 function previewOne(basePath, relPath) {
     const rel = normalizeRel(relPath);
+    const direct = safeFile(basePath, rel);
     let resolved = rel;
     let matches = [];
-    if (!isFile(safeFile(basePath, rel)) && rel.includes('/')) {
+    const partial = direct !== null
+        && !isFile(direct)
+        && rel.includes('/')
+        && !fs.existsSync(path.join(basePath, rel.split('/')[0]));
+    if (partial) {
         matches = findBySuffix(basePath, rel);
         if (matches.length === 1) resolved = matches[0];
     }
-    const state = readForDelete(safeFile(basePath, resolved));
+    const abs = safeFile(basePath, resolved);
+    const state = readForDelete(abs);
     return {
         relPath: relPath,
         resolved: resolved,
         exists: state.existed,
         content: state.content || '',
         restorable: !state.big,
+        refused: abs === null,
         matches: matches,
     };
 }
@@ -93,7 +121,7 @@ function preview(basePath, relPaths) {
 
 function removeFile(basePath, rel) {
     const abs = safeFile(basePath, rel);
-    if (!abs) return 'Path is outside the repo or not allowed.';
+    if (!abs) return 'Path is protected or outside the repo.';
     if (!isFile(abs)) return 'File not found.';
     try {
         fs.unlinkSync(abs);

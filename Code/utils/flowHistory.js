@@ -118,12 +118,12 @@ async function applyWithHistory(basePath, entries, meta) {
 
     const errors = (result.errors || []).slice();
     const writeFailed = errors.some((x) => !/created full file/.test((x && (x.error || x.warning)) || ''));
-    const written = new Set(writes.map((e) => e.resolved));
+    const written = new Set(writes.map((e) => String(e.resolved).toLowerCase()));
     const deleted = [];
     for (const e of deletes) {
         let reason = '';
         if (writeFailed) reason = 'Not deleted because another file in this apply failed.';
-        else if (written.has(e.resolved)) reason = 'Not deleted because the same apply also writes this file.';
+        else if (written.has(e.resolved.toLowerCase())) reason = 'Not deleted because the same apply also writes this file.';
         else reason = flowDelete.removeFile(basePath, e.resolved);
         if (reason) errors.push({ path: e.resolved, error: reason });
         else deleted.push(e.resolved);

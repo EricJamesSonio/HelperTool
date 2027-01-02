@@ -1,6 +1,9 @@
 import { diffLines, diffStats } from './review.js';
 
 function describe(item) {
+  if (item.refused) {
+    return 'Protected or outside the repo, so it will not be deleted.';
+  }
   if (item.exists) {
     return item.restorable ? '' : 'Too large or binary: this delete cannot be reverted from History.';
   }
