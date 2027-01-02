@@ -1,5 +1,6 @@
 import { api, node, button, ticketCard, createImageInput } from './ticketShared.js';
 import { stepIndexOf } from '../../../automationTool/flow.js';
+import { createTicketProgress } from './ticketProgress.js';
 
 const drafts = new Map();
 
@@ -15,10 +16,11 @@ export function createTicketView(onClose, onChange) {
 
   const root = node('div', 'rs-compose rs-hidden');
   const head = node('div', 'rs-view-head');
-  const summary = node('div', 'rs-view-summary');
+  const title = node('div', 'rs-view-title');
   const message = node('div', 'rs-tickets-note');
   const note = node('div', 'rs-tickets-note');
-  const follow = node('textarea', 'rs-textarea');
+  const progress = createTicketProgress();
+  const follow = node('textarea', 'rs-textarea rs-follow');
   follow.placeholder = 'Type a follow-up for this ticket...';
   follow.addEventListener('input', () => {
     draft().text = follow.value;
@@ -94,31 +96,34 @@ export function createTicketView(onClose, onChange) {
 
   const close = button('Close', () => {
     ticket = null;
+    progress.reset();
     root.classList.add('rs-hidden');
     onClose();
   });
 
-  const form = node('div', 'rs-compose');
+  const form = node('div', 'rs-view-form');
   form.append(follow, imageInput.root, send);
   const actions = node('div', 'rs-view-actions');
   actions.append(changes, reviewed, revert, cancel);
-  head.append(node('span', 'rs-target-label', 'Selected ticket'), close);
-  root.append(head, summary, message, form, actions, note);
+  head.append(title, close);
+  root.append(head, progress.root, message, actions, form, note);
 
   function update(next) {
     ticket = next;
     const review = ticket.state === 'awaiting_human_review';
     const running = !review && ticket.state !== 'done' && stepIndexOf(ticket.state) >= 0;
-    summary.replaceChildren(ticketCard(ticket));
+    title.textContent = ticket.title || ticket.repoName;
+    title.title = ticket.title || '';
     let text = 'This ticket has ended.';
-    if (review) text = 'Needs your review.';
+    if (review) text = '';
     else if (running) text = 'AI is working. You can reply when it needs review.';
-    message.textContent = ticket.error ? text + ' ' + ticket.error : text;
+    message.textContent = [text, ticket.error].filter(Boolean).join(' ');
     form.classList.toggle('rs-hidden', !review);
     changes.classList.toggle('rs-hidden', !review || !ticket.historyId);
     revert.classList.toggle('rs-hidden', !review || !ticket.historyId);
     reviewed.classList.toggle('rs-hidden', !review);
     cancel.classList.toggle('rs-hidden', !running && !review);
+    progress.render(ticket);
   }
 
   function open(next) {
@@ -126,8 +131,9 @@ export function createTicketView(onClose, onChange) {
     follow.value = draft().text;
     imageInput.refresh();
     say('');
-    update(next);
+    progress.reset();
     root.classList.remove('rs-hidden');
+    update(next);
   }
 
   return {

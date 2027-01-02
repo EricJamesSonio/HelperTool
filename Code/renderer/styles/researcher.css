@@ -980,3 +980,52 @@ body.rs-open #atkProgress { display: none !important; }
 .rs-view-summary { display: flex; flex-direction: column; flex-shrink: 0; }
 .rs-view-actions, .rs-images { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 6px; }
 .rs-modal .rs-tickets-list { max-height: 55vh; }
+/* Large ticket popup with cards */
+.rs-picker.rs-modal { width: min(1100px, 92vw); height: 80vh; max-height: 80vh; gap: 14px; padding: 20px; overflow: hidden; }
+.rs-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+.rs-modal-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; font-size: 1.1rem; }
+.rs-modal-close { width: 32px; height: 32px; border: 1px solid var(--rs-border); border-radius: 8px; background: none; color: var(--rs-text); font-size: 1.2rem; cursor: pointer; }
+.rs-modal-close:hover { background: rgba(255,255,255,0.08); }
+.rs-modal-grid { display: grid; flex: 1; min-height: 0; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 12px; overflow-y: auto; }
+.rs-card { --card: var(--rs-blue); display: flex; flex-direction: column; gap: 8px; min-height: 170px; padding: 14px; border: 1px solid var(--rs-border); border-top: 3px solid var(--card); border-radius: 12px; background: rgba(255,255,255,0.03); text-align: left; cursor: pointer; }
+.rs-card:hover { border-color: var(--card); background: rgba(255,255,255,0.07); }
+.rs-card[data-status="review"] { --card: var(--rs-accent); }
+.rs-card[data-status="failed"] { --card: var(--rs-red); }
+.rs-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rs-card-badge { padding: 2px 10px; border: 1px solid var(--card); border-radius: 999px; color: var(--card); font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
+.rs-card-title { display: -webkit-box; flex: 1; overflow: hidden; color: var(--rs-text); font-size: 0.9rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.rs-card-muted { color: var(--rs-muted); font-size: 0.76rem; font-weight: 400; }
+.rs-card-repo { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rs-card-bar { height: 5px; flex-shrink: 0; overflow: hidden; border-radius: 3px; background: rgba(255,255,255,0.08); }
+.rs-card-fill { display: block; height: 100%; background: var(--card); }
+.rs-card-empty { grid-column: 1 / -1; padding: 40px; color: var(--rs-muted); text-align: center; }
+/* Progress of the selected ticket */
+.rs-view-form { display: flex; flex-direction: column; flex-shrink: 0; gap: 6px; }
+.rs-textarea.rs-follow { flex: none; height: 96px; min-height: 96px; }
+.rs-progress { display: flex; flex: 1 0 300px; flex-direction: column; gap: 8px; min-height: 0; }
+.rs-progress .atk-live { flex-shrink: 0; gap: 10px; margin: 0; padding: 8px 10px; }
+.rs-progress-steps { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 4px; }
+.rs-progress-steps .atk-chip { height: 22px; padding: 0 8px; font-size: 0.68rem; }
+.rs-progress-steps .atk-chip[data-status="done"] { border-color: var(--rs-green); }
+.rs-progress-steps .atk-chip[data-status="active"] { border-color: var(--rs-blue); }
+.rs-progress-steps .atk-chip[data-status="waiting"] { border-color: var(--rs-accent); }
+.rs-progress-steps .atk-chip[data-status="failed"], .rs-progress-steps .atk-chip[data-status="cancelled"] { border-color: var(--rs-red); }
+.rs-progress-log { flex: 1; min-height: 0; overflow-y: auto; }
+.rs-progress-log .atk-entry { padding: 8px; }
+.rs-progress-log .atk-entry-head { flex-wrap: wrap; gap: 4px; }
+.rs-progress-log .atk-entry-time { font-size: 0.68rem; }
+.rs-progress-log .atk-entry-text { max-height: 140px; margin-top: 6px; padding: 8px; font-size: 0.7rem; }
+/* Vertical ticket flow */
+.rs-view-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--rs-text); font-size: 0.8rem; font-weight: 700; }
+.rs-view-actions .rs-btn { padding: 4px 10px; font-size: 0.74rem; }
+.rs-flow { display: flex; flex: 1 1 0; flex-direction: column; min-height: 160px; overflow-y: auto; padding: 2px 4px; }
+.rs-flow .atk-step { flex-shrink: 0; width: 100%; height: auto; min-height: 0; gap: 3px; padding: 8px 10px; }
+.rs-flow .atk-step-foot:empty { display: none; }
+.rs-flow-link { position: relative; flex-shrink: 0; width: 3px; height: 18px; margin-left: 24px; background: var(--border-default); }
+.rs-flow-link::after { content: ''; position: absolute; bottom: -1px; left: -3px; width: 9px; height: 9px; border-radius: 50%; background: inherit; }
+.rs-flow-link[data-status="done"] { background: var(--bot, var(--rs-green)); }
+.rs-flow-link[data-status="active"] { background: var(--rs-blue); }
+.rs-flow-link[data-status="waiting"] { background: var(--rs-accent); }
+.rs-flow-link[data-status="failed"], .rs-flow-link[data-status="cancelled"] { background: var(--rs-red); }
+.rs-step-body { flex: 1; min-height: 0; overflow-y: auto; }
+.rs-step-body > p { margin-bottom: 10px; }

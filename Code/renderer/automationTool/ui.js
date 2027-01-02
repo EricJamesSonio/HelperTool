@@ -588,7 +588,7 @@ function renderFlow(ticket, steps, selectedIndex) {
   return wrap;
 }
 
-function renderEntry(entry) {
+export function renderEntry(entry) {
   const tags = {
     state: 'state',
     log: 'log',
