@@ -386,6 +386,8 @@ const blueprintBridge = {
   },
   motherbox: {
     get:              ()                 => ipcRenderer.invoke('motherbox:get'),
+    saveItem:         (data)             => ipcRenderer.invoke('motherbox:saveItem', data),
+    deleteItem:       (data)             => ipcRenderer.invoke('motherbox:deleteItem', data),
   },
 };
 

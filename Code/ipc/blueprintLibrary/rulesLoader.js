@@ -79,6 +79,7 @@ function loadRulesData() {
     const title = _extractTitle(content, blueprintName);
 
     blueprints[categoryName].push({
+      seedKey: file,
       name: title,
       description: _extractSummary(content) || `Blueprint for ${blueprintName}`,
       pseudo_code: content,

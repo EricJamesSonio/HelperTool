@@ -38,7 +38,7 @@ function _el(tag, attrs, children) {
 
 function _esc(s) {
   if (!s) return '';
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function _removeModal(m) {
@@ -216,13 +216,7 @@ async function _seedIfEmpty() {
 
 async function _loadData() {
   try {
-    const { getPrefetchCache } = await import('./app_manager/prefetchManager.js');
-    const cached = getPrefetchCache().get('blueprintCategories');
-    if (cached) {
-      _categories = cached;
-    } else {
-      _categories = await window.electronAPI.blueprint.getCategories() || [];
-    }
+    _categories = await window.electronAPI.blueprint.getCategories() || [];
     _renderCategories();
     if (_selectedCategory) {
       const stillExists = _categories.find(c => c.id === _selectedCategory.id);
@@ -642,6 +636,76 @@ function _showToast(msg) {
 
 function _showMotherBoxDetail(item, tierColor) {
   _closeDetailModal();
+
+  let tierId = '';
+  let categoryName = '';
+  for (const tier of _motherBoxData || []) {
+    for (const cat of tier.categories) {
+      if (cat.items.includes(item)) {
+        tierId = tier.id;
+        categoryName = cat.name;
+      }
+    }
+  }
+
+  const showEditor = (source) => {
+    _closeDetailModal();
+    const editor = _el('div', { className: 'bp-view-modal' });
+    editor.innerHTML = `
+      <div class="bp-view-modal-box" style="max-width:600px">
+        <div class="bp-view-modal-header">
+          <span class="bp-view-modal-title">${source ? 'Edit item' : 'New item in ' + _esc(categoryName)}</span>
+          <div class="bp-view-modal-actions">
+            <button class="bp-detail-btn primary" data-action="save">Save</button>
+            <button class="bp-detail-btn" data-action="cancel">Cancel</button>
+          </div>
+        </div>
+        <div class="bp-view-modal-body">
+          <div class="bp-edit-field">
+            <label class="bp-edit-label">Name</label>
+            <input class="bp-edit-input" data-field="name">
+          </div>
+          <div class="bp-edit-field">
+            <label class="bp-edit-label">Description</label>
+            <textarea class="bp-edit-textarea" data-field="description" style="min-height:120px"></textarea>
+          </div>
+          <div class="bp-edit-field">
+            <label class="bp-edit-label">Tags (comma-separated)</label>
+            <input class="bp-edit-input" data-field="tags">
+          </div>
+        </div>
+      </div>
+    `;
+    const field = (name) => editor.querySelector('[data-field="' + name + '"]');
+    field('name').value = source ? source.name : '';
+    field('description').value = source ? source.description : '';
+    field('tags').value = source && source.tags ? source.tags.join(', ') : '';
+
+    editor.querySelector('[data-action="cancel"]').addEventListener('click', _closeDetailModal);
+    editor.querySelector('[data-action="save"]').addEventListener('click', async () => {
+      try {
+        await window.electronAPI.motherbox.saveItem({
+          tierId,
+          category: categoryName,
+          originalName: source ? source.name : '',
+          item: {
+            name: field('name').value,
+            description: field('description').value,
+            tags: field('tags').value.split(','),
+          },
+        });
+        _closeDetailModal();
+        await _loadMotherBox();
+      } catch (err) {
+        console.error('[Blueprint] Mother Box save error:', err);
+        _showToast('Could not save. Check that the name is filled in and not already used.');
+      }
+    });
+
+    document.body.appendChild(editor);
+    _detailModal = editor;
+  };
+
   const tagHtml = item.tags && item.tags.length
     ? '<div class="bp-view-modal-meta" style="gap:4px;flex-wrap:wrap">' + item.tags.map(t => '<span class="bp-mbox-tag" style="font-size:10px">' + _esc(t) + '</span>').join('') + '</div>'
     : '';
@@ -652,7 +716,10 @@ function _showMotherBoxDetail(item, tierColor) {
       <div class="bp-view-modal-header">
         <span class="bp-view-modal-title">${_esc(item.name)}</span>
         <div class="bp-view-modal-actions">
+          <button class="bp-detail-btn primary" data-action="edit">Edit</button>
+          <button class="bp-detail-btn" data-action="add">+ New</button>
           <button class="bp-detail-btn copy" data-action="copy-detail">Copy</button>
+          <button class="bp-detail-btn danger" data-action="delete">Delete</button>
           <button class="bp-detail-btn" data-action="close">&#10005;</button>
         </div>
       </div>
@@ -665,6 +732,19 @@ function _showMotherBoxDetail(item, tierColor) {
 
   modal.addEventListener('click', (e) => { if (e.target === modal) _closeDetailModal(); });
   modal.querySelector('[data-action="close"]').addEventListener('click', _closeDetailModal);
+  modal.querySelector('[data-action="edit"]').addEventListener('click', () => showEditor(item));
+  modal.querySelector('[data-action="add"]').addEventListener('click', () => showEditor(null));
+  modal.querySelector('[data-action="delete"]').addEventListener('click', async () => {
+    if (!confirm('Delete "' + item.name + '"?')) return;
+    try {
+      await window.electronAPI.motherbox.deleteItem({ tierId, category: categoryName, name: item.name });
+      _closeDetailModal();
+      await _loadMotherBox();
+    } catch (err) {
+      console.error('[Blueprint] Mother Box delete error:', err);
+      _showToast('Could not delete');
+    }
+  });
   modal.querySelector('[data-action="copy-detail"]').addEventListener('click', async () => {
     const text = item.name + '\n' + item.description + (item.tags?.length ? '\nTags: ' + item.tags.join(', ') : '');
     try {
