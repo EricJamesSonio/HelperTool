@@ -934,3 +934,14 @@ body.rs-open .rt-list .rt-tab.master::before { display: none; }
 .rs-split-body { display: flex; flex: 1; min-height: 0; }
 .rs-strip-accounts { align-self: center; flex-shrink: 0; padding: 6px 12px; border: 1px solid var(--rs-border); border-radius: 8px; background: none; color: var(--rs-text); font-size: 0.78rem; font-weight: 600; cursor: pointer; }
 .rs-strip-accounts:hover { background: rgba(255,255,255,0.08); }
+/* Account tabs: width follows the tab count */
+.rs-strip { gap: 4px; }
+.rs-chip { flex: 1 1 0; min-width: 120px; max-width: 220px; gap: 4px; padding: 0 4px 0 8px; container-type: inline-size; }
+.rs-chip.active { min-width: 160px; }
+.rs-chip .rs-chip-dot { width: 6px; height: 6px; }
+.rs-chip .rs-chip-close { width: 18px; height: 18px; padding: 0; }
+
+@container (max-width: 150px) {
+  .rs-chip-account { font-size: 0.72rem; }
+  .rs-chip-title { display: none; }
+}

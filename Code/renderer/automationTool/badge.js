@@ -1,4 +1,5 @@
 import { showReviewAlert } from './reviewAlert.js';
+import { updateProgress, syncProgress } from './progress.js';
 
 const TARGETS = [
   '.tools-sidebar-item[data-tool="automationTickets"] .tools-sidebar-item-icon',
@@ -90,6 +91,7 @@ function subscribe() {
   subscribed = true;
   a.onTicket((ticket) => {
     showReviewAlert(ticket);
+    updateProgress(ticket);
     for (const cb of ticketListeners) {
       try {
         cb(ticket);
@@ -115,6 +117,10 @@ export function init() {
   started = true;
   subscribe();
   recount();
-  setInterval(recount, 30000);
+  syncProgress();
+  setInterval(() => {
+    recount();
+    syncProgress();
+  }, 30000);
   applyBadges();
 }
