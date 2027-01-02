@@ -1,3 +1,5 @@
+import { showReviewAlert } from './reviewAlert.js';
+
 const TARGETS = [
   '.tools-sidebar-item[data-tool="automationTickets"] .tools-sidebar-item-icon',
   '#ideAutoBtn',
@@ -87,6 +89,7 @@ function subscribe() {
   if (!a || typeof a.onTicket !== 'function') return;
   subscribed = true;
   a.onTicket((ticket) => {
+    showReviewAlert(ticket);
     for (const cb of ticketListeners) {
       try {
         cb(ticket);

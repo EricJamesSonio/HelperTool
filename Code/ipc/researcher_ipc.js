@@ -293,7 +293,9 @@ function getJobContents(id) {
     tab.view.setBounds({ x: 0, y: 0, width: 1200, height: 900 });
     changed();
   }
-  return tab.view.webContents;
+  const contents = tab.view.webContents;
+  contents.setBackgroundThrottling(false);
+  return contents;
 }
 
 function releaseJobTab(id) {
@@ -301,6 +303,7 @@ function releaseJobTab(id) {
   if (!tab) return;
   tab.job = false;
   tab.lastActive = Date.now();
+  if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.setBackgroundThrottling(true);
 }
 
 const actions = {

@@ -1,62 +1,81 @@
+import { state } from './state.js';
+
 let instances = [];
 
-function option(value, text) {
-  const el = document.createElement('option');
-  el.value = value;
-  el.textContent = text;
+export function tabOptions(list) {
+  const totals = new Map();
+  for (const item of list) totals.set(item.accountName, (totals.get(item.accountName) || 0) + 1);
+  const seen = new Map();
+  return list.map((item, index) => {
+    const number = (seen.get(item.accountName) || 0) + 1;
+    seen.set(item.accountName, number);
+    const name = item.accountName + (totals.get(item.accountName) > 1 ? ' #' + number : '');
+    const parts = [(index + 1) + '. ' + name, item.title || 'Untitled tab'];
+    if (!item.supported) parts.push('Claude only');
+    else if (item.busy) parts.push('busy');
+    else if (item.sleeping) parts.push('asleep');
+    return { value: 'tab:' + item.id, text: parts.join(' \u00b7 '), disabled: !item.supported || !!item.busy };
+  });
+}
+
+function accountOptions() {
+  return state.accounts.map((account) => ({
+    value: 'account:' + account.tabId,
+    text: account.serviceName + (account.state === 'asleep' ? ' \u00b7 asleep' : ''),
+    disabled: !['active', 'asleep'].includes(account.state),
+  }));
+}
+
+function group(label, items) {
+  const el = document.createElement('optgroup');
+  el.label = label;
+  for (const item of items) {
+    const option = document.createElement('option');
+    option.value = item.value;
+    option.textContent = item.text;
+    option.disabled = item.disabled;
+    el.appendChild(option);
+  }
   return el;
 }
 
-function instanceLabel(instance) {
-  const parts = [instance.title || 'Untitled tab', instance.id];
-  if (!instance.supported) parts.push('Claude only');
-  else if (instance.busy) parts.push('busy');
-  else if (instance.sleeping) parts.push('asleep');
-  return parts.join(' \u00b7 ');
-}
-
-function fillTargets(select) {
-  const groups = new Map();
-  for (const instance of instances) {
-    let group = groups.get(instance.accountId);
-    if (!group) {
-      group = document.createElement('optgroup');
-      group.label = instance.accountName;
-      groups.set(instance.accountId, group);
-    }
-    const item = option(instance.id, instanceLabel(instance));
-    item.disabled = !instance.supported || instance.busy;
-    group.appendChild(item);
-  }
-  select.replaceChildren(option('', 'New chat'), ...groups.values());
+export function fillTargets(scope) {
+  const select = scope.querySelector('[name="target"]');
+  if (!select) return;
+  const previous = select.value;
+  const tabItems = tabOptions(instances);
+  const accountItems = accountOptions();
+  const groups = [];
+  if (tabItems.length) groups.push(group('Continue an open tab', tabItems));
+  if (accountItems.length) groups.push(group('New chat (by account)', accountItems));
+  select.replaceChildren(...groups);
+  const kept = [...tabItems, ...accountItems].find((item) => item.value === previous && !item.disabled);
+  const fallback = accountItems.find((item) => !item.disabled);
+  const chosen = kept || fallback;
+  select.value = chosen ? chosen.value : '';
 }
 
 export async function mountTargetPicker(scope) {
   instances = [];
-  const target = scope.querySelector('[name="target"]');
-  const account = scope.querySelector('[name="account"]');
-  const note = scope.querySelector('[data-target-note]');
-  if (!target || !account) return;
-  fillTargets(target);
-  target.addEventListener('change', () => {
-    const selected = instances.find((item) => item.id === target.value);
-    account.disabled = !!selected;
-    if (selected && Array.from(account.options).some((item) => item.value === selected.accountId)) {
-      account.value = selected.accountId;
-    }
-  });
+  fillTargets(scope);
   try {
     instances = await window.electronAPI.researcher.instances();
-    fillTargets(target);
+    fillTargets(scope);
   } catch (err) {
+    const note = scope.querySelector('[data-target-note]');
     if (note) note.textContent = 'Open tabs unavailable: ' + err.message;
   }
 }
 
 export function readTarget(scope) {
-  const tabId = scope.querySelector('[name="target"]').value;
-  if (!tabId) return null;
-  const instance = instances.find((item) => item.id === tabId);
-  if (!instance) throw new Error('The selected tab is no longer available.');
-  return instance;
+  const value = scope.querySelector('[name="target"]').value;
+  const id = value.slice(value.indexOf(':') + 1);
+  if (value.startsWith('tab:')) {
+    const instance = instances.find((item) => item.id === id);
+    if (!instance) throw new Error('The selected tab is no longer available.');
+    return { accountId: instance.accountId, tabId: instance.id, serviceId: 'claude' };
+  }
+  const account = state.accounts.find((item) => item.tabId === id);
+  if (!value || !account) return null;
+  return { accountId: account.tabId, tabId: '', serviceId: account.serviceId };
 }

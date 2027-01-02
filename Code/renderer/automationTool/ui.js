@@ -26,6 +26,8 @@ import { newTicketFormTemplate } from './template.js';
 import { onTicketEvent, setCount as setReviewCount } from './badge.js';
 import { openPromptStation } from './promptStation.js';
 import { mountTargetPicker, readTarget } from './targetPicker.js';
+import { fillTargets } from './targetPicker.js';
+
 
 
 let newTicketModal = null;
@@ -106,10 +108,8 @@ function renderSelects() {
 }
 function fillNewTicketSelects(scope) {
   const repo = scope.querySelector('[name="repo"]');
-  const account = scope.querySelector('[name="account"]');
-  if (!repo || !account) return;
+  if (!repo) return;
   const previousRepo = repo.value;
-  const previousAccount = account.value;
   repo.replaceChildren();
   for (const item of state.repos) {
     const option = node('option', '', item.name + (item.active ? ' (current)' : ''));
@@ -124,18 +124,7 @@ function fillNewTicketSelects(scope) {
     const active = state.repos.find((item) => item.active);
     if (active) repo.value = active.path;
   }
-
-  account.replaceChildren();
-  for (const item of state.accounts) {
-    const option = node('option', '', item.serviceName + ' \u00b7 ' + item.tabId + ' \u00b7 ' + item.state);
-    option.value = item.tabId;
-    option.disabled = !['active', 'asleep'].includes(item.state);
-    account.appendChild(option);
-  }
-  const previouslySelected = state.accounts.find((item) => item.tabId === previousAccount
-    && ['active', 'asleep'].includes(item.state));
-  const available = previouslySelected || state.accounts.find((item) => ['active', 'asleep'].includes(item.state));
-  if (available) account.value = available.tabId;
+  fillTargets(scope);
 }
 
 const MAX_IMAGES = 5;
@@ -251,20 +240,18 @@ function wireImageInputs(scope, bag = pendingImages) {
 async function submitNewTicket({ el }) {
   const prompt = el.querySelector('[name="prompt"]').value.trim();
   const repoPath = el.querySelector('[name="repo"]').value;
-  const tab = readTarget(el);
-  const accountId = tab ? tab.accountId : el.querySelector('[name="account"]').value;
-  const account = tab ? { serviceId: 'claude' } : state.accounts.find((item) => item.tabId === accountId);
-  if (!prompt || !repoPath || !account) {
-    throw new Error('Choose a repository, an available account or tab, and enter a prompt.');
+  const target = readTarget(el);
+  if (!prompt || !repoPath || !target) {
+    throw new Error('Choose a repository, a tab or account, and enter a prompt.');
   }
   const result = await api().create({
     repoPath,
     repoName: state.repos.find((item) => item.path === repoPath)?.name,
 
     prompt,
-    accountId,
-    tabId: tab ? tab.id : '',
-    serviceId: account.serviceId,
+    accountId: target.accountId,
+    tabId: target.tabId,
+    serviceId: target.serviceId,
     images: pendingImages.map((image) => ({
       name: image.name,
       mimeType: image.mimeType,
