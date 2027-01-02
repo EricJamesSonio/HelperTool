@@ -43,40 +43,10 @@ function addResizer(panel) {
 
 export function mountSidebar(send) {
   const panel = document.getElementById('rsLeftPanel');
-  const body = panel?.querySelector('.rs-left-body');
-  if (!body) return;
+  if (!panel) return;
   try {
     Object.assign(prefs, JSON.parse(localStorage.getItem(KEY)));
   } catch (_) {}
-
-  const bar = document.createElement('div');
-  bar.className = 'rs-sleepbar';
-  bar.innerHTML = `
-    <label>Auto sleep
-      <select>
-        <option value="0">Off</option>
-        <option value="1">1 min</option>
-        <option value="5">5 min</option>
-        <option value="10">10 min</option>
-        <option value="30">30 min</option>
-      </select>
-    </label>
-    <button class="rs-btn" data-action="sleepOthers">Sleep others</button>
-    <button class="rs-btn" data-action="wakeAll">Wake all</button>
-  `;
-  body.prepend(bar);
-
-  const select = bar.querySelector('select');
-  select.value = String(prefs.minutes);
-  select.addEventListener('change', () => {
-    prefs.minutes = Number(select.value);
-    save();
-    send({ action: 'idle', minutes: prefs.minutes });
-  });
-  bar.addEventListener('click', (e) => {
-    const button = e.target.closest('button[data-action]');
-    if (button) send({ action: button.dataset.action });
-  });
 
   addResizer(panel);
   apply();

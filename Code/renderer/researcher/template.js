@@ -69,18 +69,7 @@ export function getTemplate() {
                       <div class="rs-save-error" id="rsSaveError"></div>
                       <button class="rs-btn rs-btn-primary" id="rsSaveBtn">Save Account</button>
                     </div>
-                    <textarea class="rs-textarea" id="rsTextarea" placeholder="Type your prompt here..."></textarea>
-                    <div class="rs-toolbar">
-                      <button class="rs-btn rs-btn-secondary" id="rsInsertTicketBtn">Insert Ticket</button>
-                      <button class="rs-btn rs-btn-secondary" id="rsApplyPromptBtn">Apply Prompt</button>
-                      <button class="rs-btn rs-btn-secondary" id="rsPlanningBtn">Planning</button>
-                      <button class="rs-btn rs-btn-secondary" id="rsStonesBtn">Stones</button>
-                      <button class="rs-btn rs-btn-secondary" id="rsKitBtn">Kit</button>
-                    </div>
-                    <div class="rs-actions">
-                      <button class="rs-btn rs-btn-primary" id="rsCopyBtn">Copy</button>
-                      <button class="rs-btn rs-btn-danger" id="rsClearBtn">Clear</button>
-                    </div>
+                    <textarea class="rs-textarea" id="rsTextarea" placeholder="Describe the task for this tab..."></textarea>
                   </div>
                 </div>
                 <div class="rs-right-panel" id="rsRightPanel"></div>
