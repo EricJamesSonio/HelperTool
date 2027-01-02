@@ -130,10 +130,6 @@ function createLocalClient(deps = {}) {
     return job;
   }
 
-  function addJob(id, accountId, url) {
-    return trackJob(id, accountId, tabs().openJobTab(accountId, url), false);
-  }
-
   function sendToTab(body, tabId) {
     const instance = tabs().listInstances().find((item) => item.id === tabId);
     if (!instance) return { ok: false, reason: 'tab_missing' };
@@ -150,29 +146,39 @@ function createLocalClient(deps = {}) {
     if (ticket && ticket.tabId) return sendToTab(body, ticket.tabId);
     const account = tabs().listAccounts().find((item) => item.tabId === body.accountId);
     if (!account) return { ok: false, reason: 'tab_missing' };
-    const job = addJob(body.ticketId, body.accountId, NEW_CHAT_URL);
+    const tabId = tabs().openJobTab(body.accountId, NEW_CHAT_URL);
+    if (ticket) store.update(body.ticketId, { tabId });
+    const job = trackJob(body.ticketId, body.accountId, tabId, false);
     startTurn(job, body.prompt, { images: imagesOf(body) });
     return { ok: true };
   }
 
   function resumeJob(id, body) {
-    let job = jobs.get(id);
-    if (job && tabBusy(job.tabId, id)) return { ok: false, reason: 'tab_busy' };
-    let wc = job ? tabs().getJobContents(job.tabId) : null;
     const url = body.conversationUrl;
-    const elsewhere = !!wc && !!url && !wc.getURL().startsWith(url);
-    if (!wc || (elsewhere && job.existingTab)) {
-      if (!url) return { ok: false, reason: 'conversation_not_found' };
-      if (wc) {
-        job.closed = true;
-        release(job);
-      }
-      job = addJob(id, body.accountId, url);
-      job.round = Number(body.round) || 1;
-    } else if (elsewhere) {
-      wc.loadURL(url).catch(() => {});
+    const previous = jobs.get(id);
+    const ticket = store.get(id);
+    const ownId = (previous && previous.tabId) || (ticket && ticket.tabId) || '';
+    const instances = tabs().listInstances().filter((item) => item.accountId === body.accountId);
+    const own = instances.find((item) => item.id === ownId);
+    const showsChat = (item) => !!url && !!item && chatPath(item.url) === chatPath(url);
+    const target = showsChat(own) ? own : instances.find(showsChat) || own;
+
+    if (!url && !(previous && target)) return { ok: false, reason: 'conversation_not_found' };
+    if (target && tabBusy(target.id, id)) return { ok: false, reason: 'tab_busy' };
+
+    const tabId = target ? target.id : tabs().openJobTab(body.accountId, url);
+    const wc = tabs().getJobContents(tabId);
+    if (!wc) return { ok: false, reason: 'tab_missing' };
+    if (target && url && !showsChat(target)) wc.loadURL(url).catch(() => {});
+
+    if (previous && previous.tabId !== tabId) {
+      previous.closed = true;
+      release(previous);
     }
-    job.closed = false;
+    if (ticket) store.update(id, { tabId });
+    const job = trackJob(id, body.accountId, tabId, true);
+    job.round = Number(body.round) || 1;
+    job.chatPath = url ? chatPath(url) : previous.chatPath;
     return { ok: true, job: { id, awaitingHumanReview: true } };
   }
 

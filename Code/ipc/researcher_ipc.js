@@ -405,6 +405,7 @@ function listInstances() {
     accountId: tab.accountId,
     accountName: names[tab.accountId] || 'Not saved',
     title: tab.title,
+    url: tab.url,
     sleeping: !tab.view,
     supported: isClaudeUrl(tab.url),
   }));

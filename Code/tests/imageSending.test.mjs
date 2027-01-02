@@ -9,7 +9,7 @@ const { createLocalClient } = require('../utils/localResearcherClient.js');
 const IMAGE = { name: 'a.png', mimeType: 'image/png', size: 3, dataBase64: 'AAAA' };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-test('images are attached and visible before send is clicked', async () => {
+test('images are visible before the text is typed and send is confirmed', async () => {
   const calls = [];
   let thumbnails = 0;
   const wc = {
@@ -17,17 +17,20 @@ test('images are attached and visible before send is clicked', async () => {
     executeJavaScript: async (code) => {
       const name = /^\(function (\w+)/.exec(code)[1];
       calls.push(name);
-      if (name === 'pagePasteImages') thumbnails += 1;
-      return name === 'pageAttachmentCount' ? thumbnails : true;
+      if (name === 'pageAttachImages') thumbnails += 1;
+      if (name === 'pageAttachmentCount') return thumbnails;
+      if (name === 'pageSnapshot') return { busy: false, draft: false };
+      return true;
     },
   };
   await page.send(wc, 'hello', [IMAGE]);
   assert.deepEqual(calls, [
+    'pageAttachmentCount',
+    'pageAttachImages',
+    'pageAttachmentCount',
     'pagePaste',
-    'pageAttachmentCount',
-    'pagePasteImages',
-    'pageAttachmentCount',
     'pageClickSend',
+    'pageSnapshot',
   ]);
 });
 
@@ -36,6 +39,7 @@ test('new tickets and follow-ups both forward their images', async () => {
   const client = createLocalClient({
     tabs: {
       listAccounts: () => [{ tabId: 'acc1' }],
+      listInstances: () => [],
       openJobTab: () => 'job1',
       getJobContents: () => ({ getURL: () => 'https://claude.ai/chat/a' }),
       releaseJobTab: () => {},

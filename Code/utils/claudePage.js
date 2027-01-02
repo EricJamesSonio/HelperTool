@@ -6,6 +6,8 @@ const SELECTORS = {
   stop: 'button[aria-label="Stop response" i]',
   message: '[data-is-streaming]',
   body: '.font-claude-response, .font-claude-message',
+  upload: 'input[type="file"]',
+  thumbnail: '[data-testid="file-thumbnail"]',
 };
 
 const COMPOSER_TIMEOUT_MS = 45000;
@@ -66,23 +68,29 @@ function pagePaste(arg) {
   return true;
 }
 
-function pagePasteImages(arg) {
-  const box = document.querySelector(arg.sel.composer);
-  if (!box) return false;
-  box.focus();
+function pageAttachImages(arg) {
   const data = new DataTransfer();
   for (const image of arg.images) {
     const bytes = Uint8Array.from(atob(image.dataBase64), (char) => char.charCodeAt(0));
     data.items.add(new File([bytes], image.name, { type: image.mimeType }));
   }
+  const inputs = Array.from(document.querySelectorAll(arg.sel.upload));
+  const input = inputs.find((item) => item.getAttribute('data-testid') === 'file-upload')
+    || inputs.find((item) => !item.accept || /image|png/i.test(item.accept));
+  if (input) {
+    input.files = data.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return 'file input';
+  }
+  const box = document.querySelector(arg.sel.composer);
+  if (!box) return '';
+  box.focus();
   box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  return true;
+  return 'paste';
 }
 
 function pageAttachmentCount(sel) {
-  let node = document.querySelector(sel.composer);
-  while (node && !node.querySelector(sel.send)) node = node.parentElement;
-  return node ? node.querySelectorAll('img').length : -1;
+  return Math.max(document.querySelectorAll('img').length, document.querySelectorAll(sel.thumbnail).length);
 }
 
 function pageClickSend(sel) {
@@ -112,32 +120,32 @@ async function waitForComposer(wc) {
   throw new Error('prompt_failed: no_input');
 }
 
-async function waitForAttachments(wc, expected) {
+async function attachImages(wc, images) {
+  const before = await run(wc, pageAttachmentCount, SELECTORS);
+  const method = await run(wc, pageAttachImages, { sel: SELECTORS, images });
+  if (!method) throw new Error('image_upload_failed: no_input');
+  let count = before;
   for (let attempt = 0; attempt < ATTACH_POLLS; attempt += 1) {
-    const count = await run(wc, pageAttachmentCount, SELECTORS);
-    if (count >= 0 && count >= expected) return;
+    count = await run(wc, pageAttachmentCount, SELECTORS);
+    if (count >= before + images.length) return;
     await delay(ATTACH_POLL_MS);
   }
-  throw new Error('image_upload_failed: the images did not appear in the message box');
-}
-
-async function attachImages(wc, images) {
-  await delay(ATTACH_POLL_MS);
-  const before = await run(wc, pageAttachmentCount, SELECTORS);
-  if (before < 0) throw new Error('image_upload_failed: send button not found');
-  const pasted = await run(wc, pagePasteImages, { sel: SELECTORS, images });
-  if (!pasted) throw new Error('image_upload_failed: no_input');
-  await waitForAttachments(wc, before + images.length);
+  throw new Error('image_upload_failed: used ' + method + ', saw ' + (count - before) + ' of ' + images.length + ' image(s)');
 }
 
 async function send(wc, text, images = []) {
+  if (images.length) await attachImages(wc, images);
   const pasted = await run(wc, pagePaste, { sel: SELECTORS, text });
   if (!pasted) throw new Error('prompt_failed: no_input');
-  if (images.length) await attachImages(wc, images);
   const attempts = images.length ? SEND_POLLS_WITH_IMAGES : SEND_POLLS;
+  let clicked = false;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     await delay(ATTACH_POLL_MS);
-    if (await run(wc, pageClickSend, SELECTORS)) return;
+    if (clicked) {
+      const page = await snapshot(wc);
+      if (page.busy || !page.draft) return;
+    }
+    clicked = (await run(wc, pageClickSend, SELECTORS)) || clicked;
   }
   throw new Error('prompt_failed: send_not_ready');
 }
